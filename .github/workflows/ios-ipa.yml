@@ -1,0 +1,41 @@
+name: Build MiBand9 Studio IPA
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show Xcode version
+        run: xcodebuild -version
+      - name: Build unsigned app
+        run: |
+          set -euo pipefail
+          xcodebuild -project MiBand9Studio.xcodeproj -scheme MiBand9Studio -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+      - name: Package and validate IPA
+        id: package
+        run: |
+          set -euo pipefail
+          APP="build/DerivedData/Build/Products/Release-iphoneos/MiBand9Studio.app"
+          test -d "$APP"
+          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
+          BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
+          mkdir -p build/ipa/Payload
+          cp -R "$APP" build/ipa/Payload/
+          IPA="MiBand9-v${VERSION}-build${BUILD}.ipa"
+          (cd build/ipa && zip -qry "../../$IPA" Payload)
+          test -s "$IPA"
+          unzip -t "$IPA"
+          unzip -l "$IPA" | grep -q 'Payload/MiBand9Studio.app/Info.plist'
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MiBand9-v${{ steps.package.outputs.version }}-build${{ steps.package.outputs.build }}
+          path: MiBand9-v${{ steps.package.outputs.version }}-build${{ steps.package.outputs.build }}.ipa
+          if-no-files-found: error
+          retention-days: 30
