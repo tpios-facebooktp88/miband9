@@ -7,7 +7,8 @@ iOS prototype for designing and previewing Xiaomi Smart Band 9 watch faces.
 - Live preview at the 192 x 490 display ratio, with hour, minute, second and Gregorian date.
 - Preview refreshes every second.
 - Basic controls: show or hide seconds/date, adjust time size and accent color.
-- BLE scan, device selection, connection/disconnection and GATT service/characteristic discovery using CoreBluetooth.
+- BLE scan of all nearby peripherals without a guessed service filter; unnamed peripherals remain visible, and repeated advertisements refresh RSSI/name.
+- Device selection, connection/disconnection and GATT service/characteristic discovery using CoreBluetooth.
 - BLE discovery is not Xiaomi authentication. Watch-face transfer/export remains disabled until the real package format and authorization/transfer protocol are verified.
 
 ## Connect Xiaomi Smart Band 9
@@ -21,7 +22,7 @@ iOS prototype for designing and previewing Xiaomi Smart Band 9 watch faces.
 
 The first implementation only scans, connects and inspects GATT metadata. It deliberately does not write commands, pair/unpair the band, or attempt Xiaomi-specific authentication. A successful GATT connection does not yet prove that watch-face installation can work independently of Mi Fitness. Keep the existing Mi Fitness pairing intact while testing.
 
-If no device appears: check iOS Settings → Privacy & Security → Bluetooth for app permission, ensure Bluetooth is on, move the band closer, and scan again. iOS Simulator cannot validate a real BLE connection; use the installed app on the iPhone.
+If no device appears: check iOS Settings → Privacy & Security → Bluetooth for app permission, ensure Bluetooth is on, move the band closer, and scan again. The scanner can only list peripherals that are currently advertising; CoreBluetooth cannot force a device to advertise or enumerate a peripheral solely because another app is connected to it. Xiaomi's public documentation confirms Mi Fitness can maintain its Bluetooth connection on iOS, but does not document whether the band continues advertising in that state. Do not unpair the band just to troubleshoot this scanner. iOS Simulator cannot validate a real BLE connection; use the installed app on the iPhone.
 
 ## Build and download IPA
 
@@ -50,4 +51,4 @@ References:
 - https://gist.github.com/basenc/c0356f47c851f821f437375de45cfa70/a25d9cadd2e7fa1a00a70636d3d8d63a0faa6b85
 - https://www.mibandnotify.com/tutorial/mi-band-9/watchfaces/install-watchface--2205.html
 
-Current app version: 0.2.0, build 2.
+Current app version: 0.2.1, build 3.
