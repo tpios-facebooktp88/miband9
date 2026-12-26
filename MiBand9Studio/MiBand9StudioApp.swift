@@ -19,7 +19,9 @@ struct BandDevice: Identifiable {
     var advertisedName: String?
     var rssi: Int
     var name: String {
-        peripheral.name ?? advertisedName ?? "Thiết bị BLE không tên · \(id.uuidString.prefix(8))"
+        let peripheralName = peripheral.name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let storedName = advertisedName?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return [storedName, peripheralName].compactMap { $0 }.first(where: { !$0.isEmpty }) ?? ""
     }
     var id: UUID { peripheral.identifier }
     var looksLikeBand9: Bool {
@@ -40,6 +42,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
     private var scanTimeout: DispatchWorkItem?
     private var connectionTimeout: DispatchWorkItem?
     private var connectedPeripheral: CBPeripheral?
+    private var receivedAnyAdvertisement = false
 
     override init() {
         super.init()
@@ -57,6 +60,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         central.stopScan()
         isScanning = false
         devices.removeAll()
+        receivedAnyAdvertisement = false
         gattDetails.removeAll()
         status = "Đang quét mọi thiết bị BLE lân cận…"
         isScanning = true
@@ -75,13 +79,21 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         central.stopScan()
         isScanning = false
         if timedOut {
-            status = devices.isEmpty
-                ? "Không nhận được quảng bá BLE nào. Đưa vòng lại gần và thử quét khi Mi Fitness không đang thao tác với vòng; không cần hủy ghép đôi."
-                : "Đã quét xong · tìm thấy \(devices.count) thiết bị BLE. Chọn đúng vòng để kết nối."
+            if !devices.isEmpty {
+                status = "Đã quét xong · tìm thấy \(devices.count) thiết bị có tên."
+            } else if receivedAnyAdvertisement {
+                status = "Có nhận tín hiệu BLE nhưng thiết bị không gửi tên quảng bá."
+            } else {
+                status = "Không nhận được quảng bá BLE trong 15 giây. Chưa thể kết luận nguyên nhân từ ứng dụng."
+            }
         } else {
-            status = devices.isEmpty
-                ? "Đã dừng quét · chưa tìm thấy thiết bị BLE."
-                : "Đã dừng quét · tìm thấy \(devices.count) thiết bị BLE."
+            if !devices.isEmpty {
+                status = "Đã dừng quét · tìm thấy \(devices.count) thiết bị có tên."
+            } else if receivedAnyAdvertisement {
+                status = "Đã dừng quét · có tín hiệu BLE nhưng không có tên thiết bị."
+            } else {
+                status = "Đã dừng quét · chưa nhận được quảng bá BLE."
+            }
         }
     }
 
@@ -143,20 +155,29 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        receivedAnyAdvertisement = true
+
+        // Prefer the name carried by this advertisement, then fall back to CBPeripheral.name.
+        // Ignore empty/whitespace names in the UI, but keep scanning so a later named
+        // advertisement from the same peripheral can still add it to the results.
         let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        let discoveredName = peripheral.name ?? localName
+        let discoveredName = [localName, peripheral.name]
+            .compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .first(where: { !$0.isEmpty })
+
         if let index = devices.firstIndex(where: { $0.id == peripheral.identifier }) {
-            if let discoveredName, !discoveredName.isEmpty {
+            if let discoveredName {
                 devices[index].advertisedName = discoveredName
             }
             devices[index].rssi = RSSI.intValue
-        } else {
+        } else if let discoveredName {
             devices.append(BandDevice(
                 peripheral: peripheral,
-                advertisedName: discoveredName?.isEmpty == false ? discoveredName : nil,
+                advertisedName: discoveredName,
                 rssi: RSSI.intValue
             ))
         }
+
         devices.sort {
             if $0.looksLikeBand9 != $1.looksLikeBand9 { return $0.looksLikeBand9 }
             return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
