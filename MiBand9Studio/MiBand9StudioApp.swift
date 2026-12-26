@@ -1,4 +1,5 @@
 import SwiftUI
+import CoreBluetooth
 
 @main
 struct MiBand9StudioApp: App {
@@ -13,8 +14,174 @@ final class FaceSettings: ObservableObject {
     @Published var accent = Color(red: 0.35, green: 0.88, blue: 0.78)
 }
 
+struct BandDevice: Identifiable {
+    let peripheral: CBPeripheral
+    var rssi: Int
+    var name: String { peripheral.name ?? "Thiết bị Bluetooth không tên" }
+    var id: UUID { peripheral.identifier }
+    var looksLikeBand9: Bool {
+        let value = name.lowercased()
+        return value.contains("smart band 9") || value.contains("mi band 9") || value.contains("xiaomi smart band")
+    }
+}
+
+final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate, CBPeripheralDelegate {
+    @Published private(set) var bluetoothState: CBManagerState = .unknown
+    @Published private(set) var devices: [BandDevice] = []
+    @Published private(set) var connectedName: String?
+    @Published private(set) var status = "Chưa quét thiết bị"
+    @Published private(set) var isScanning = false
+    @Published private(set) var gattDetails: [String] = []
+
+    private var central: CBCentralManager!
+    private var scanTimeout: DispatchWorkItem?
+    private var connectedPeripheral: CBPeripheral?
+
+    override init() {
+        super.init()
+        central = CBCentralManager(delegate: self, queue: .main)
+    }
+
+    var isConnected: Bool { connectedPeripheral?.state == .connected }
+
+    func scan() {
+        guard central.state == .poweredOn else {
+            status = central.state == .poweredOff ? "Bluetooth đang tắt" : "Bluetooth chưa sẵn sàng"
+            return
+        }
+        devices.removeAll()
+        gattDetails.removeAll()
+        status = "Đang quét thiết bị BLE…"
+        isScanning = true
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+
+        scanTimeout?.cancel()
+        let timeout = DispatchWorkItem { [weak self] in self?.stopScan(timedOut: true) }
+        scanTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: timeout)
+    }
+
+    func stopScan(timedOut: Bool = false) {
+        scanTimeout?.cancel()
+        central.stopScan()
+        isScanning = false
+        if timedOut {
+            status = devices.isEmpty ? "Không tìm thấy thiết bị. Hãy để đồng hồ ở gần iPhone rồi quét lại." : "Đã kết thúc quét. Chọn thiết bị để kết nối."
+        }
+    }
+
+    func connect(to device: BandDevice) {
+        guard central.state == .poweredOn else {
+            status = "Hãy bật Bluetooth trên iPhone"
+            return
+        }
+        stopScan()
+        status = "Đang kết nối với \(device.name)…"
+        gattDetails.removeAll()
+        connectedPeripheral = device.peripheral
+        device.peripheral.delegate = self
+        central.connect(device.peripheral, options: nil)
+    }
+
+    func disconnect() {
+        guard let peripheral = connectedPeripheral else { return }
+        status = "Đang ngắt kết nối…"
+        central.cancelPeripheralConnection(peripheral)
+    }
+
+    func centralManagerDidUpdateState(_ central: CBCentralManager) {
+        bluetoothState = central.state
+        switch central.state {
+        case .poweredOn:
+            status = "Bluetooth đã bật. Có thể quét thiết bị."
+        case .poweredOff:
+            status = "Bluetooth đang tắt"
+            isScanning = false
+            devices.removeAll()
+        case .unauthorized:
+            status = "Chưa cấp quyền Bluetooth cho ứng dụng"
+            isScanning = false
+        case .unsupported:
+            status = "Thiết bị này không hỗ trợ Bluetooth LE"
+            isScanning = false
+        case .resetting:
+            status = "Bluetooth đang khởi động lại…"
+        case .unknown:
+            status = "Đang kiểm tra trạng thái Bluetooth…"
+        @unknown default:
+            status = "Trạng thái Bluetooth không xác định"
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
+        let name = peripheral.name ?? advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        guard name != nil || !devices.contains(where: { $0.id == peripheral.identifier }) else { return }
+        if let index = devices.firstIndex(where: { $0.id == peripheral.identifier }) {
+            devices[index].rssi = RSSI.intValue
+        } else {
+            devices.append(BandDevice(peripheral: peripheral, rssi: RSSI.intValue))
+            devices.sort { ($0.looksLikeBand9 ? 0 : 1) < ($1.looksLikeBand9 ? 0 : 1) }
+        }
+    }
+
+    func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        connectedPeripheral = peripheral
+        connectedName = peripheral.name ?? "Thiết bị BLE"
+        status = "Đã kết nối BLE · đang khám phá GATT"
+        peripheral.delegate = self
+        peripheral.discoverServices(nil)
+    }
+
+    func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        connectedPeripheral = nil
+        connectedName = nil
+        status = "Kết nối thất bại: \(error?.localizedDescription ?? "không rõ nguyên nhân")"
+    }
+
+    func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        connectedPeripheral = nil
+        connectedName = nil
+        gattDetails.removeAll()
+        status = error.map { "Đã mất kết nối: \($0.localizedDescription)" } ?? "Đã ngắt kết nối"
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        if let error {
+            gattDetails.append("Lỗi khám phá dịch vụ: \(error.localizedDescription)")
+            return
+        }
+        guard let services = peripheral.services, !services.isEmpty else {
+            gattDetails.append("Thiết bị không công bố GATT service nào.")
+            return
+        }
+        for service in services {
+            gattDetails.append("Service · \(service.uuid.uuidString)")
+            peripheral.discoverCharacteristics(nil, for: service)
+        }
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
+        if let error {
+            gattDetails.append("Lỗi characteristic: \(error.localizedDescription)")
+            return
+        }
+        for characteristic in service.characteristics ?? [] {
+            let p = characteristic.properties
+            var flags: [String] = []
+            if p.contains(.read) { flags.append("Read") }
+            if p.contains(.write) { flags.append("Write") }
+            if p.contains(.writeWithoutResponse) { flags.append("Write Without Response") }
+            if p.contains(.notify) { flags.append("Notify") }
+            if p.contains(.indicate) { flags.append("Indicate") }
+            if flags.isEmpty { flags.append("Không có thuộc tính đọc/ghi/thông báo phổ biến") }
+            gattDetails.append("  • \(characteristic.uuid.uuidString) [\(flags.joined(separator: ", "))]")
+        }
+    }
+}
+
 struct StudioView: View {
     @StateObject private var settings = FaceSettings()
+    @StateObject private var bluetooth = BandBLEManager()
     @State private var showExportNotice = false
 
     var body: some View {
@@ -24,8 +191,10 @@ struct StudioView: View {
                     VStack(alignment: .leading, spacing: 5) {
                         Text("WATCH FACE STUDIO").font(.caption.bold()).tracking(1.5).foregroundStyle(.secondary)
                         Text("Thiết kế mặt đồng hồ").font(.title2.bold())
-                        Text("Bản thử nghiệm đầu tiên · Xiaomi Smart Band 9").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Bản thử nghiệm · Xiaomi Smart Band 9").font(.subheadline).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
+
+                    BluetoothConnectionPanel(manager: bluetooth)
 
                     VStack(spacing: 12) {
                         Text("XEM TRƯỚC · 192 × 490").font(.caption.bold()).foregroundStyle(.secondary)
@@ -65,7 +234,7 @@ struct StudioView: View {
                     }
                     .padding(18).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
 
-                    Text("MiBand 9 Studio · v0.1.0 (1)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("MiBand 9 Studio · v0.2.0 (2)").font(.caption2).foregroundStyle(.tertiary)
                 }.padding()
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -76,6 +245,94 @@ struct StudioView: View {
                 Text("Định dạng đã có tài liệu reverse-engineered, nhưng cần đối chiếu file mẫu hợp lệ và kiểm thử bộ đóng gói trước khi tạo file cài được lên vòng tay.")
             }
         }.tint(settings.accent)
+    }
+}
+
+struct BluetoothConnectionPanel: View {
+    @ObservedObject var manager: BandBLEManager
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Label("KẾT NỐI ĐỒNG HỒ", systemImage: "dot.radiowaves.left.and.right")
+                    .font(.caption.bold()).tracking(1)
+                Spacer()
+                Circle()
+                    .fill(manager.isConnected ? Color.green : (manager.bluetoothState == .poweredOn ? Color.orange : Color.secondary))
+                    .frame(width: 8, height: 8)
+                Text(manager.isConnected ? "CONNECTED" : "BLE")
+                    .font(.caption2.bold()).foregroundStyle(.secondary)
+            }
+
+            Text(manager.status).font(.subheadline).foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                Button {
+                    manager.scan()
+                } label: {
+                    Label(manager.isScanning ? "Đang quét…" : "Quét thiết bị", systemImage: "magnifyingglass")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(manager.bluetoothState != .poweredOn || manager.isScanning || manager.isConnected)
+
+                if manager.isScanning {
+                    Button("Dừng") { manager.stopScan() }.buttonStyle(.bordered)
+                }
+                if manager.isConnected {
+                    Button("Ngắt kết nối", role: .destructive) { manager.disconnect() }.buttonStyle(.bordered)
+                }
+            }
+
+            if let connectedName = manager.connectedName {
+                Label(connectedName, systemImage: "watchface.applewatch.case")
+                    .font(.subheadline.bold()).foregroundStyle(.green)
+            }
+
+            if !manager.devices.isEmpty && !manager.isConnected {
+                Divider()
+                Text("THIẾT BỊ TÌM THẤY").font(.caption2.bold()).foregroundStyle(.secondary)
+                ForEach(manager.devices) { device in
+                    Button {
+                        manager.connect(to: device)
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: device.looksLikeBand9 ? "watchface.applewatch.case" : "wave.3.right")
+                                .foregroundStyle(device.looksLikeBand9 ? .green : .secondary)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text(device.name).font(.subheadline.bold()).foregroundStyle(.primary)
+                                Text(device.looksLikeBand9 ? "Tên quảng bá phù hợp · cần xác minh GATT" : "Thiết bị BLE lân cận")
+                                    .font(.caption2).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Text("\(device.rssi) dBm").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            Image(systemName: "chevron.right").font(.caption2).foregroundStyle(.tertiary)
+                        }
+                        .padding(.vertical, 6)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+
+            if !manager.gattDetails.isEmpty {
+                Divider()
+                Text("GATT SERVICES & CHARACTERISTICS").font(.caption2.bold()).foregroundStyle(.secondary)
+                ForEach(Array(manager.gattDetails.enumerated()), id: \.offset) { _, line in
+                    Text(line)
+                        .font(.system(.caption2, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+
+            Text("Ứng dụng chỉ quét, kết nối và khám phá GATT. Chưa gửi lệnh ghi hoặc thực hiện xác thực độc quyền Xiaomi.")
+                .font(.caption2).foregroundStyle(.tertiary)
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
     }
 }
 
