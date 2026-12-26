@@ -4,10 +4,24 @@ iOS prototype for designing and previewing Xiaomi Smart Band 9 watch faces.
 
 ## Current prototype
 
-- Live preview at the official 192 x 490 display resolution, with hour, minute, second and Gregorian date.
+- Live preview at the 192 x 490 display ratio, with hour, minute, second and Gregorian date.
 - Preview refreshes every second.
 - Basic controls: show or hide seconds/date, adjust time size and accent color.
-- Watch-face package export and BLE installation are intentionally not enabled until a real compatible sample package and transfer/authentication path are validated.
+- BLE scan, device selection, connection/disconnection and GATT service/characteristic discovery using CoreBluetooth.
+- BLE discovery is not Xiaomi authentication. Watch-face transfer/export remains disabled until the real package format and authorization/transfer protocol are verified.
+
+## Connect Xiaomi Smart Band 9
+
+1. Install and open MiBand 9 Studio on a real iPhone. Allow the iOS Bluetooth permission when prompted.
+2. Keep the band nearby and make sure Bluetooth is enabled on the iPhone.
+3. In **KẾT NỐI ĐỒNG HỒ**, tap **Quét thiết bị**.
+4. Select the device that corresponds to the band. A matching advertised name is only a hint; confirm the device identity before relying on it.
+5. When CoreBluetooth reports a successful connection, the app displays the connected state and discovers the peripheral's GATT services and characteristics.
+6. Tap **Ngắt kết nối** when finished.
+
+The first implementation only scans, connects and inspects GATT metadata. It deliberately does not write commands, pair/unpair the band, or attempt Xiaomi-specific authentication. A successful GATT connection does not yet prove that watch-face installation can work independently of Mi Fitness. Keep the existing Mi Fitness pairing intact while testing.
+
+If no device appears: check iOS Settings → Privacy & Security → Bluetooth for app permission, ensure Bluetooth is on, move the band closer, and scan again. iOS Simulator cannot validate a real BLE connection; use the installed app on the iPhone.
 
 ## Build and download IPA
 
@@ -25,9 +39,9 @@ The IPA is currently **unsigned** (`CODE_SIGNING_ALLOWED=NO`). A successful buil
 
 ## Research notes
 
-Xiaomi lists the Smart Band 9 display as 192 x 490 pixels. Mi Create documentation describes a visual canvas and building a .FACE output. A community reverse-engineered binary reference documents data-source widgets for hour, minute and second. These sources support further implementation, but do not prove that this app can install a face directly to the band.
+Xiaomi lists the Smart Band 9 display as 192 x 490 pixels. Mi Create documentation describes a visual canvas and building a .FACE output. Community reverse-engineering references can guide further work, but do not prove that this app can install a face directly to the band.
 
-Newer Band 9 firmware may block unofficial apps. Independent installation without Mi Fitness pairing/authentication remains unverified.
+Independent installation without Mi Fitness pairing/authentication remains unverified.
 
 References:
 - https://www.mi.com/global/product/xiaomi-smart-band-9/specs/
@@ -36,4 +50,4 @@ References:
 - https://gist.github.com/basenc/c0356f47c851f821f437375de45cfa70/a25d9cadd2e7fa1a00a70636d3d8d63a0faa6b85
 - https://www.mibandnotify.com/tutorial/mi-band-9/watchfaces/install-watchface--2205.html
 
-Initial app version: 0.1.0, build 1.
+Current app version: 0.2.0, build 2.
