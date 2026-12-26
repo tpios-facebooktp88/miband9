@@ -37,6 +37,16 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
     @Published private(set) var status = "Chưa quét thiết bị"
     @Published private(set) var isScanning = false
     @Published private(set) var gattDetails: [String] = []
+    @Published private(set) var connectionStage = "Chưa kết nối"
+    @Published private(set) var serviceCount = 0
+    @Published private(set) var characteristicCount = 0
+    @Published private(set) var communicationResult = "Chưa kiểm tra giao tiếp"
+    @Published private(set) var readByteCount: Int?
+    
+    private var pendingCharacteristicServices = Set<String>()
+    private var hasRequestedRead = false
+    private var hasCompletedRead = false
+    private var selectedPeripheralName = "Thiết bị BLE"
 
     private var central: CBCentralManager!
     private var scanTimeout: DispatchWorkItem?
@@ -61,7 +71,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         isScanning = false
         devices.removeAll()
         receivedAnyAdvertisement = false
-        gattDetails.removeAll()
+        resetConnectionEvidence()
         status = "Đang quét mọi thiết bị BLE lân cận…"
         isScanning = true
         // No service filter: the Mi Band advertising UUID is not yet verified.
@@ -104,7 +114,10 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         }
         stopScan()
         status = "Đang kết nối với \(device.name)…"
-        gattDetails.removeAll()
+        resetConnectionEvidence()
+        selectedPeripheralName = device.name
+        connectionStage = "Đang kết nối"
+        communicationResult = "Chưa có dữ liệu giao tiếp"
         connectedPeripheral = device.peripheral
         device.peripheral.delegate = self
         central.connect(device.peripheral, options: nil)
@@ -120,8 +133,21 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
 
     func disconnect() {
         guard let peripheral = connectedPeripheral else { return }
+        connectionStage = "Đang ngắt kết nối"
         status = "Đang ngắt kết nối…"
         central.cancelPeripheralConnection(peripheral)
+    }
+
+    private func resetConnectionEvidence() {
+        gattDetails.removeAll()
+        serviceCount = 0
+        characteristicCount = 0
+        pendingCharacteristicServices.removeAll()
+        hasRequestedRead = false
+        hasCompletedRead = false
+        readByteCount = nil
+        communicationResult = "Chưa kiểm tra giao tiếp"
+        connectionStage = "Chưa kết nối"
     }
 
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
@@ -187,7 +213,9 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         connectionTimeout?.cancel()
         connectedPeripheral = peripheral
-        connectedName = peripheral.name ?? "Thiết bị BLE"
+        connectedName = peripheral.name ?? selectedPeripheralName
+        connectionStage = "BLE Connected"
+        communicationResult = "Đang khám phá dịch vụ GATT"
         status = "Đã kết nối BLE · đang khám phá GATT"
         peripheral.delegate = self
         peripheral.discoverServices(nil)
@@ -197,6 +225,8 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         connectionTimeout?.cancel()
         connectedPeripheral = nil
         connectedName = nil
+        connectionStage = "Kết nối thất bại"
+        communicationResult = error?.localizedDescription ?? "Không rõ nguyên nhân"
         status = "Kết nối thất bại: \(error?.localizedDescription ?? "không rõ nguyên nhân")"
     }
 
@@ -204,19 +234,28 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         connectionTimeout?.cancel()
         connectedPeripheral = nil
         connectedName = nil
-        gattDetails.removeAll()
+        connectionStage = "Đã ngắt kết nối"
+        pendingCharacteristicServices.removeAll()
         status = error.map { "Đã mất kết nối: \($0.localizedDescription)" } ?? "Đã ngắt kết nối"
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
         if let error {
+            connectionStage = "GATT discovery failed"
+            communicationResult = "Không khám phá được service: \(error.localizedDescription)"
             gattDetails.append("Lỗi khám phá dịch vụ: \(error.localizedDescription)")
             return
         }
-        guard let services = peripheral.services, !services.isEmpty else {
+        let services = peripheral.services ?? []
+        serviceCount = services.count
+        guard !services.isEmpty else {
+            connectionStage = "BLE Connected · GATT empty"
+            communicationResult = "Không có service để kiểm tra giao tiếp"
             gattDetails.append("Thiết bị không công bố GATT service nào.")
             return
         }
+        connectionStage = "Đang khám phá GATT"
+        pendingCharacteristicServices = Set(services.map { $0.uuid.uuidString })
         for service in services {
             gattDetails.append("Service · \(service.uuid.uuidString)")
             peripheral.discoverCharacteristics(nil, for: service)
@@ -226,9 +265,13 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         if let error {
             gattDetails.append("Lỗi characteristic: \(error.localizedDescription)")
+            pendingCharacteristicServices.remove(service.uuid.uuidString)
+            finishGattDiscoveryIfReady()
             return
         }
-        for characteristic in service.characteristics ?? [] {
+        let characteristics = service.characteristics ?? []
+        characteristicCount += characteristics.count
+        for characteristic in characteristics {
             let p = characteristic.properties
             var flags: [String] = []
             if p.contains(.read) { flags.append("Read") }
@@ -238,7 +281,52 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
             if p.contains(.indicate) { flags.append("Indicate") }
             if flags.isEmpty { flags.append("Không có thuộc tính đọc/ghi/thông báo phổ biến") }
             gattDetails.append("  • \(characteristic.uuid.uuidString) [\(flags.joined(separator: ", "))]")
+
+            // A read-only probe is safe at the GATT level; never write or enable notifications
+            // without a verified Xiaomi protocol/characteristic contract.
+            if !hasRequestedRead && p.contains(.read) {
+                hasRequestedRead = true
+                communicationResult = "Đang đọc characteristic Read đầu tiên: \(characteristic.uuid.uuidString)"
+                peripheral.readValue(for: characteristic)
+            }
         }
+        pendingCharacteristicServices.remove(service.uuid.uuidString)
+        finishGattDiscoveryIfReady()
+    }
+
+    private func finishGattDiscoveryIfReady() {
+        guard pendingCharacteristicServices.isEmpty else { return }
+        if connectionStage != "Communication Verified" {
+            connectionStage = "GATT Ready"
+        }
+        if !hasRequestedRead {
+            communicationResult = "GATT đã sẵn sàng nhưng không có characteristic hỗ trợ Read; chưa xác minh được giao tiếp dữ liệu."
+        } else if !hasCompletedRead {
+            communicationResult = "Đã gửi yêu cầu đọc; đang chờ phản hồi."
+        }
+        status = "GATT đã khám phá xong · \(serviceCount) service · \(characteristicCount) characteristic"
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard peripheral.identifier == connectedPeripheral?.identifier else { return }
+        if let error {
+            communicationResult = "Đọc thất bại (\(characteristic.uuid.uuidString)): \(error.localizedDescription)"
+            connectionStage = "GATT Ready · Read Failed"
+            status = "GATT đã sẵn sàng nhưng đọc dữ liệu thất bại"
+            return
+        }
+        guard let data = characteristic.value else {
+            communicationResult = "Có callback đọc nhưng không có payload dữ liệu."
+            connectionStage = "GATT Ready · Empty Response"
+            return
+        }
+        hasCompletedRead = true
+        readByteCount = data.count
+        connectionStage = "Communication Verified"
+        communicationResult = "Đọc thành công characteristic \(characteristic.uuid.uuidString) · \(data.count) byte nhận được."
+        gattDetails.append("READ OK · \(characteristic.uuid.uuidString) · \(data.count) byte · \(data.map { String(format: "%02X", $0) }.joined(separator: " "))")
+        status = "Đã xác nhận giao tiếp GATT · nhận \(data.count) byte từ thiết bị"
+    }
     }
 }
 
@@ -323,8 +411,8 @@ struct BluetoothConnectionPanel: View {
                 Circle()
                     .fill(manager.isConnected ? Color.green : (manager.bluetoothState == .poweredOn ? Color.orange : Color.secondary))
                     .frame(width: 8, height: 8)
-                Text(manager.isConnected ? "CONNECTED" : "BLE")
-                    .font(.caption2.bold()).foregroundStyle(.secondary)
+                Text(manager.connectionStage.uppercased())
+                    .font(.caption2.bold()).foregroundStyle(.secondary).lineLimit(1)
             }
 
             Text(manager.status).font(.subheadline).foregroundStyle(.secondary)
@@ -350,6 +438,15 @@ struct BluetoothConnectionPanel: View {
             if let connectedName = manager.connectedName {
                 Label(connectedName, systemImage: "watchface.applewatch.case")
                     .font(.subheadline.bold()).foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("BLE: \(manager.isConnected ? "đã kết nối theo callback iOS" : "chưa xác nhận")")
+                    Text("GATT: \(manager.serviceCount) service · \(manager.characteristicCount) characteristic")
+                    Text("Giao tiếp: \(manager.communicationResult)")
+                }
+                .font(.caption2).foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(10)
+                .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
             }
 
             if !manager.devices.isEmpty && !manager.isConnected {
