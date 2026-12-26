@@ -1,10 +1,11 @@
 name: Build MiBand9 Studio IPA
+
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
+
 permissions:
-  contents: read
+  contents: write
+
 jobs:
   build:
     runs-on: macos-latest
@@ -31,11 +32,43 @@ jobs:
           test -s "$IPA"
           unzip -t "$IPA"
           unzip -l "$IPA" | grep -q 'Payload/MiBand9Studio.app/Info.plist'
+          unzip -p "$IPA" Payload/MiBand9Studio.app/Info.plist > build/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build/Info.plist
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
           echo "build=$BUILD" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v4
+          echo "ipa=$IPA" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VERSION}-build${BUILD}" >> "$GITHUB_OUTPUT"
+      - name: Reject an existing release tag
+        env:
+          TAG: ${{ steps.package.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" | grep -q .; then
+            echo "::error::Release tag $TAG already exists. Increase the app version/build number before creating another release."
+            exit 1
+          fi
+      - name: Upload IPA as GitHub Actions artifact
+        uses: actions/upload-artifact@v4
         with:
           name: MiBand9-v${{ steps.package.outputs.version }}-build${{ steps.package.outputs.build }}
-          path: MiBand9-v${{ steps.package.outputs.version }}-build${{ steps.package.outputs.build }}.ipa
+          path: ${{ steps.package.outputs.ipa }}
           if-no-files-found: error
           retention-days: 30
+      - name: Publish IPA to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.package.outputs.tag }}
+          target_commitish: main
+          name: MiBand9 Studio v${{ steps.package.outputs.version }} (build ${{ steps.package.outputs.build }})
+          body: |
+            MiBand9 Studio iOS prototype.
+
+            - Version: ${{ steps.package.outputs.version }}
+            - Build: ${{ steps.package.outputs.build }}
+            - Signing: unsigned (CODE_SIGNING_ALLOWED=NO)
+            - Asset: ${{ steps.package.outputs.ipa }}
+
+            This release contains an unsigned IPA. A successful build does not guarantee direct installation on every iPhone.
+          files: ${{ steps.package.outputs.ipa }}
+          fail_on_unmatched_files: true
+          make_latest: true
