@@ -16,8 +16,9 @@ final class FaceSettings: ObservableObject {
 
 struct BandDevice: Identifiable {
     let peripheral: CBPeripheral
+    let advertisedName: String?
     var rssi: Int
-    var name: String { peripheral.name ?? "Thiết bị Bluetooth không tên" }
+    var name: String { peripheral.name ?? advertisedName ?? "Thiết bị Bluetooth không tên" }
     var id: UUID { peripheral.identifier }
     var looksLikeBand9: Bool {
         let value = name.lowercased()
@@ -35,6 +36,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
 
     private var central: CBCentralManager!
     private var scanTimeout: DispatchWorkItem?
+    private var connectionTimeout: DispatchWorkItem?
     private var connectedPeripheral: CBPeripheral?
 
     override init() {
@@ -81,6 +83,14 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         connectedPeripheral = device.peripheral
         device.peripheral.delegate = self
         central.connect(device.peripheral, options: nil)
+        connectionTimeout?.cancel()
+        let timeout = DispatchWorkItem { [weak self, weak peripheral = device.peripheral] in
+            guard let self, let peripheral, peripheral.state != .connected else { return }
+            self.status = "Hết thời gian chờ kết nối"
+            self.central.cancelPeripheralConnection(peripheral)
+        }
+        connectionTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: timeout)
     }
 
     func disconnect() {
@@ -119,12 +129,13 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         if let index = devices.firstIndex(where: { $0.id == peripheral.identifier }) {
             devices[index].rssi = RSSI.intValue
         } else {
-            devices.append(BandDevice(peripheral: peripheral, rssi: RSSI.intValue))
+            devices.append(BandDevice(peripheral: peripheral, advertisedName: name, rssi: RSSI.intValue))
             devices.sort { ($0.looksLikeBand9 ? 0 : 1) < ($1.looksLikeBand9 ? 0 : 1) }
         }
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        connectionTimeout?.cancel()
         connectedPeripheral = peripheral
         connectedName = peripheral.name ?? "Thiết bị BLE"
         status = "Đã kết nối BLE · đang khám phá GATT"
@@ -133,12 +144,14 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
+        connectionTimeout?.cancel()
         connectedPeripheral = nil
         connectedName = nil
         status = "Kết nối thất bại: \(error?.localizedDescription ?? "không rõ nguyên nhân")"
     }
 
     func centralManager(_ central: CBCentralManager, didDisconnectPeripheral peripheral: CBPeripheral, error: Error?) {
+        connectionTimeout?.cancel()
         connectedPeripheral = nil
         connectedName = nil
         gattDetails.removeAll()
@@ -318,8 +331,8 @@ struct BluetoothConnectionPanel: View {
             if !manager.gattDetails.isEmpty {
                 Divider()
                 Text("GATT SERVICES & CHARACTERISTICS").font(.caption2.bold()).foregroundStyle(.secondary)
-                ForEach(Array(manager.gattDetails.enumerated()), id: \.offset) { _, line in
-                    Text(line)
+                ForEach(Array(manager.gattDetails.enumerated()), id: \.offset) { item in
+                    Text(item.element)
                         .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .textSelection(.enabled)
