@@ -16,9 +16,11 @@ final class FaceSettings: ObservableObject {
 
 struct BandDevice: Identifiable {
     let peripheral: CBPeripheral
-    let advertisedName: String?
+    var advertisedName: String?
     var rssi: Int
-    var name: String { peripheral.name ?? advertisedName ?? "Thiết bị Bluetooth không tên" }
+    var name: String {
+        peripheral.name ?? advertisedName ?? "Thiết bị BLE không tên · \(id.uuidString.prefix(8))"
+    }
     var id: UUID { peripheral.identifier }
     var looksLikeBand9: Bool {
         let value = name.lowercased()
@@ -51,13 +53,18 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
             status = central.state == .poweredOff ? "Bluetooth đang tắt" : "Bluetooth chưa sẵn sàng"
             return
         }
+        scanTimeout?.cancel()
+        central.stopScan()
+        isScanning = false
         devices.removeAll()
         gattDetails.removeAll()
-        status = "Đang quét thiết bị BLE…"
+        status = "Đang quét mọi thiết bị BLE lân cận…"
         isScanning = true
-        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: false])
+        // No service filter: the Mi Band advertising UUID is not yet verified.
+        // Duplicate callbacks refresh RSSI and allow a name to arrive later.
+        central.scanForPeripherals(withServices: nil, options: [CBCentralManagerScanOptionAllowDuplicatesKey: true])
 
-        scanTimeout?.cancel()
+
         let timeout = DispatchWorkItem { [weak self] in self?.stopScan(timedOut: true) }
         scanTimeout = timeout
         DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: timeout)
@@ -68,7 +75,13 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         central.stopScan()
         isScanning = false
         if timedOut {
-            status = devices.isEmpty ? "Không tìm thấy thiết bị. Hãy để đồng hồ ở gần iPhone rồi quét lại." : "Đã kết thúc quét. Chọn thiết bị để kết nối."
+            status = devices.isEmpty
+                ? "Không nhận được quảng bá BLE nào. Đưa vòng lại gần và thử quét khi Mi Fitness không đang thao tác với vòng; không cần hủy ghép đôi."
+                : "Đã quét xong · tìm thấy \(devices.count) thiết bị BLE. Chọn đúng vòng để kết nối."
+        } else {
+            status = devices.isEmpty
+                ? "Đã dừng quét · chưa tìm thấy thiết bị BLE."
+                : "Đã dừng quét · tìm thấy \(devices.count) thiết bị BLE."
         }
     }
 
@@ -105,13 +118,19 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         case .poweredOn:
             status = "Bluetooth đã bật. Có thể quét thiết bị."
         case .poweredOff:
+            scanTimeout?.cancel()
+            central.stopScan()
             status = "Bluetooth đang tắt"
             isScanning = false
             devices.removeAll()
         case .unauthorized:
+            scanTimeout?.cancel()
+            central.stopScan()
             status = "Chưa cấp quyền Bluetooth cho ứng dụng"
             isScanning = false
         case .unsupported:
+            scanTimeout?.cancel()
+            central.stopScan()
             status = "Thiết bị này không hỗ trợ Bluetooth LE"
             isScanning = false
         case .resetting:
@@ -124,13 +143,23 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
     }
 
     func centralManager(_ central: CBCentralManager, didDiscover peripheral: CBPeripheral, advertisementData: [String: Any], rssi RSSI: NSNumber) {
-        let name = peripheral.name ?? advertisementData[CBAdvertisementDataLocalNameKey] as? String
-        guard name != nil || !devices.contains(where: { $0.id == peripheral.identifier }) else { return }
+        let localName = advertisementData[CBAdvertisementDataLocalNameKey] as? String
+        let discoveredName = peripheral.name ?? localName
         if let index = devices.firstIndex(where: { $0.id == peripheral.identifier }) {
+            if let discoveredName, !discoveredName.isEmpty {
+                devices[index].advertisedName = discoveredName
+            }
             devices[index].rssi = RSSI.intValue
         } else {
-            devices.append(BandDevice(peripheral: peripheral, advertisedName: name, rssi: RSSI.intValue))
-            devices.sort { ($0.looksLikeBand9 ? 0 : 1) < ($1.looksLikeBand9 ? 0 : 1) }
+            devices.append(BandDevice(
+                peripheral: peripheral,
+                advertisedName: discoveredName?.isEmpty == false ? discoveredName : nil,
+                rssi: RSSI.intValue
+            ))
+        }
+        devices.sort {
+            if $0.looksLikeBand9 != $1.looksLikeBand9 { return $0.looksLikeBand9 }
+            return $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
     }
 
@@ -247,7 +276,7 @@ struct StudioView: View {
                     }
                     .padding(18).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
 
-                    Text("MiBand 9 Studio · v0.2.0 (2)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("MiBand 9 Studio · v0.2.1 (3)").font(.caption2).foregroundStyle(.tertiary)
                 }.padding()
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -340,7 +369,7 @@ struct BluetoothConnectionPanel: View {
                 }
             }
 
-            Text("Ứng dụng chỉ quét, kết nối và khám phá GATT. Chưa gửi lệnh ghi hoặc thực hiện xác thực độc quyền Xiaomi.")
+            Text("Ứng dụng chỉ nhận quảng bá BLE, kết nối và khám phá GATT. Nếu vòng không phát quảng bá khi đang được Mi Fitness kết nối, iOS không thể liệt kê vòng chỉ bằng thao tác quét. Không cần hủy ghép đôi để thử.")
                 .font(.caption2).foregroundStyle(.tertiary)
         }
         .padding(18)
