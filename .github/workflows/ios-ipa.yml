@@ -1,74 +1,157 @@
-name: Build MiBand9 Studio IPA
+name: Build MiBand 9 Studio IPA
 
 on:
   workflow_dispatch:
+
+concurrency:
+  group: miband-ipa-release
+  cancel-in-progress: false
 
 permissions:
   contents: write
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Prepare release identity
+        id: release_meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          LATEST=$(gh release list --limit 1000 --json tagName --jq '
+            [.[].tagName
+              | select(test("^miband-[0-9]+$"))
+              | sub("^miband-"; "")
+              | tonumber
+            ] | max // 0
+          ')
+          NEXT=$((LATEST + 1))
+
+          # Skip release tags and orphaned Git tags left by partial runs.
+          while true; do
+            TAG="miband-$NEXT"
+            if gh release view "$TAG" >/dev/null 2>&1; then
+              NEXT=$((NEXT + 1))
+              continue
+            fi
+            if git ls-remote --exit-code --tags origin "refs/tags/$TAG" >/dev/null 2>&1; then
+              NEXT=$((NEXT + 1))
+              continue
+            fi
+            break
+          done
+
+          IPA_NAME="miband$NEXT.ipa"
+          {
+            echo "tag=$TAG"
+            echo "number=$NEXT"
+            echo "ipa_name=$IPA_NAME"
+          } >> "$GITHUB_OUTPUT"
+
+          echo "Release tag: $TAG"
+          echo "IPA filename: $IPA_NAME"
+
       - name: Show Xcode version
         run: xcodebuild -version
-      - name: Build unsigned app
+
+      - name: Build unsigned iOS app
+        shell: bash
         run: |
           set -euo pipefail
-          xcodebuild -project MiBand9Studio.xcodeproj -scheme MiBand9Studio -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
-      - name: Package and validate IPA
+
+          xcodebuild \
+            -project MiBand9Studio.xcodeproj \
+            -scheme MiBand9Studio \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination "generic/platform=iOS" \
+            -derivedDataPath "$RUNNER_TEMP/DerivedData" \
+            IPHONEOS_DEPLOYMENT_TARGET=16.3 \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+
+          APP_PATH="$RUNNER_TEMP/DerivedData/Build/Products/Release-iphoneos/MiBand9Studio.app"
+          test -d "$APP_PATH"
+          test -s "$APP_PATH/Info.plist"
+
+          MINIMUM_OS=$(/usr/libexec/PlistBuddy -c 'Print :MinimumOSVersion' "$APP_PATH/Info.plist")
+          echo "Built app minimum iOS version: $MINIMUM_OS"
+          test "$MINIMUM_OS" = "16.3"
+
+          mkdir -p "$RUNNER_TEMP/package/Payload"
+          /usr/bin/ditto "$APP_PATH" "$RUNNER_TEMP/package/Payload/MiBand9Studio.app"
+          cd "$RUNNER_TEMP/package"
+          /usr/bin/zip -qry "$RUNNER_TEMP/miband.ipa" Payload
+
+          test -s "$RUNNER_TEMP/miband.ipa"
+          /usr/bin/unzip -t "$RUNNER_TEMP/miband.ipa"
+          /usr/bin/unzip -l "$RUNNER_TEMP/miband.ipa" | grep -q 'Payload/MiBand9Studio.app/Info.plist'
+
+      - name: Name and validate versioned IPA
         id: package
-        run: |
-          set -euo pipefail
-          APP="build/DerivedData/Build/Products/Release-iphoneos/MiBand9Studio.app"
-          test -d "$APP"
-          VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")
-          BUILD=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Info.plist")
-          mkdir -p build/ipa/Payload
-          cp -R "$APP" build/ipa/Payload/
-          IPA="MiBand9-v${VERSION}-build${BUILD}.ipa"
-          (cd build/ipa && zip -qry "../../$IPA" Payload)
-          test -s "$IPA"
-          unzip -t "$IPA"
-          unzip -l "$IPA" | grep -q 'Payload/MiBand9Studio.app/Info.plist'
-          unzip -p "$IPA" Payload/MiBand9Studio.app/Info.plist > build/Info.plist
-          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build/Info.plist
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "build=$BUILD" >> "$GITHUB_OUTPUT"
-          echo "ipa=$IPA" >> "$GITHUB_OUTPUT"
-          echo "tag=v${VERSION}-build${BUILD}" >> "$GITHUB_OUTPUT"
-      - name: Reject an existing release tag
         env:
-          TAG: ${{ steps.package.outputs.tag }}
+          IPA_NAME: ${{ steps.release_meta.outputs.ipa_name }}
+        shell: bash
         run: |
           set -euo pipefail
-          if git ls-remote --exit-code --tags origin "refs/tags/$TAG" | grep -q .; then
-            echo "::error::Release tag $TAG already exists. Increase the app version/build number before creating another release."
-            exit 1
-          fi
-      - name: Upload IPA as GitHub Actions artifact
+          IPA_PATH="$RUNNER_TEMP/$IPA_NAME"
+          cp "$RUNNER_TEMP/miband.ipa" "$IPA_PATH"
+          test -s "$IPA_PATH"
+          /usr/bin/unzip -t "$IPA_PATH"
+          /usr/bin/unzip -l "$IPA_PATH" | grep -q 'Payload/MiBand9Studio.app/Info.plist'
+          echo "ipa_path=$IPA_PATH" >> "$GITHUB_OUTPUT"
+          echo "Packaged $IPA_NAME"
+
+      - name: Upload IPA to GitHub Actions Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: MiBand9-v${{ steps.package.outputs.version }}-build${{ steps.package.outputs.build }}
-          path: ${{ steps.package.outputs.ipa }}
+          name: ${{ steps.release_meta.outputs.ipa_name }}
+          path: ${{ steps.package.outputs.ipa_path }}
           if-no-files-found: error
-          retention-days: 30
-      - name: Publish IPA to GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ steps.package.outputs.tag }}
-          target_commitish: main
-          name: MiBand9 Studio v${{ steps.package.outputs.version }} (build ${{ steps.package.outputs.build }})
-          body: |
-            MiBand9 Studio iOS prototype.
+          retention-days: 14
 
-            - Version: ${{ steps.package.outputs.version }}
-            - Build: ${{ steps.package.outputs.build }}
-            - Signing: unsigned (CODE_SIGNING_ALLOWED=NO)
-            - Asset: ${{ steps.package.outputs.ipa }}
+      - name: Publish the same IPA to GitHub Releases
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.release_meta.outputs.tag }}
+          RELEASE_NUMBER: ${{ steps.release_meta.outputs.number }}
+          IPA_PATH: ${{ steps.package.outputs.ipa_path }}
+          IPA_NAME: ${{ steps.release_meta.outputs.ipa_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$IPA_PATH"
 
-            This release contains an unsigned IPA. A successful build does not guarantee direct installation on every iPhone.
-          files: ${{ steps.package.outputs.ipa }}
-          fail_on_unmatched_files: true
-          make_latest: true
+          gh release create "$TAG" "$IPA_PATH" \
+            --title "MiBand 9 Studio $RELEASE_NUMBER" \
+            --notes "MiBand 9 Studio TrollStore IPA build $RELEASE_NUMBER. Unsigned IPA; installation depends on a compatible installation method."
+
+          DOWNLOAD_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TAG/$IPA_NAME"
+          RELEASE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TAG"
+
+          {
+            echo "## MiBand 9 Studio IPA ready"
+            echo ""
+            echo "**File:** `$IPA_NAME`"
+            echo ""
+            echo "[Download IPA directly]($DOWNLOAD_URL)"
+            echo ""
+            echo "[Open release page]($RELEASE_URL)"
+            echo ""
+            echo "The same IPA was also uploaded to GitHub Actions Artifacts."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          echo "Published $TAG as $IPA_NAME"
+          echo "Direct IPA: $DOWNLOAD_URL"
