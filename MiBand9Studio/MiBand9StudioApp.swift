@@ -327,7 +327,6 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         gattDetails.append("READ OK · \(characteristic.uuid.uuidString) · \(data.count) byte · \(data.map { String(format: "%02X", $0) }.joined(separator: " "))")
         status = "Đã xác nhận giao tiếp GATT · nhận \(data.count) byte từ thiết bị"
     }
-    }
 }
 
 struct StudioView: View {
