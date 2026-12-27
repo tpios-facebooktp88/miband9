@@ -42,10 +42,28 @@ struct Band9FaceCompiler {
         var backgroundColor: UIColor = .black
         var backgroundImage: UIImage? = nil
         var backgroundDim: Double = 0.35
+        var backgroundScale: Double = 1.0
+        var backgroundOffsetX: Double = 0.0
+        var backgroundOffsetY: Double = 0.0
         var positions: [WatchWidgetKind: CGPoint] = [:]
+        var widgetScales: [WatchWidgetKind: Double] = [:]
+        var widgetColors: [WatchWidgetKind: UIColor] = [:]
+        var widgetFonts: [WatchWidgetKind: String] = [:]
 
         func center(for kind: WatchWidgetKind) -> CGPoint {
             positions[kind] ?? kind.defaultPosition
+        }
+
+        func scale(for kind: WatchWidgetKind) -> CGFloat {
+            CGFloat(widgetScales[kind] ?? 1.0)
+        }
+
+        func color(for kind: WatchWidgetKind, fallback: UIColor) -> UIColor {
+            widgetColors[kind] ?? fallback
+        }
+
+        func fontKey(for kind: WatchWidgetKind) -> String? {
+            widgetFonts[kind]
         }
     }
 
@@ -84,11 +102,14 @@ struct Band9FaceCompiler {
 
         // 2. Weekday (Index_Src 0x2012)
         if config.showWeekday {
+            let s = config.scale(for: .weekday)
             let weekdayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
-            let wdW = 72
-            let wdH = 22
+            let wdW = max(36, Int((72 * s).rounded()))
+            let wdH = max(14, Int((22 * s).rounded()))
+            let wdColor = config.color(for: .weekday, fallback: config.accent)
+            let wdFont = config.fontKey(for: .weekday)
             let wdFrames = try weekdayNames.map {
-                try renderTextImage($0, width: wdW, height: wdH, fontSize: 13, weight: .semibold, color: config.accent)
+                try renderTextImage($0, width: wdW, height: wdH, fontSize: 13 * s, weight: .semibold, color: wdColor, fontKey: wdFont)
             }
             let c = config.center(for: .weekday)
             widgets.append(CompiledWidget(
@@ -100,38 +121,44 @@ struct Band9FaceCompiler {
         }
 
         // 3. Hour & Minute & Seconds & AM/PM
-        let digitW = max(24, min(46, Int((34.0 * config.timeScale).rounded())))
-        let digitH = max(44, min(84, Int((60.0 * config.timeScale).rounded())))
-        let timeFont = CGFloat(digitH) * 0.88
-
-        let whiteDigitFrames = try (0...9).map {
-            try renderTextImage("\($0)", width: digitW, height: digitH, fontSize: timeFont, weight: .light, color: .white)
+        let hourScale = config.scale(for: .hour)
+        let hourW = max(18, min(64, Int((34.0 * config.timeScale * hourScale).rounded())))
+        let hourH = max(32, min(110, Int((60.0 * config.timeScale * hourScale).rounded())))
+        let hourColor = config.color(for: .hour, fallback: .white)
+        let hourFrames = try (0...9).map {
+            try renderTextImage("\($0)", width: hourW, height: hourH, fontSize: CGFloat(hourH) * 0.88, weight: .light, color: hourColor, fontKey: config.fontKey(for: .hour))
         }
-        let accentDigitFrames = try (0...9).map {
-            try renderTextImage("\($0)", width: digitW, height: digitH, fontSize: timeFont, weight: .light, color: config.accent)
-        }
-
         let hourCenter = config.center(for: .hour)
         widgets.append(CompiledWidget(
-            kind: .number(valueSrc: 0x0811, digits: 2, alignment: 1, blanking: 0, spacing: 0, frames: whiteDigitFrames),
-            x: Int16(Int(hourCenter.x.rounded()) - digitW),
-            y: Int16(Int(hourCenter.y.rounded()) - digitH / 2),
-            glyphWidth: digitW
+            kind: .number(valueSrc: 0x0811, digits: 2, alignment: 1, blanking: 0, spacing: 0, frames: hourFrames),
+            x: Int16(Int(hourCenter.x.rounded()) - hourW),
+            y: Int16(Int(hourCenter.y.rounded()) - hourH / 2),
+            glyphWidth: hourW
         ))
 
+        let minScale = config.scale(for: .minute)
+        let minW = max(18, min(64, Int((34.0 * config.timeScale * minScale).rounded())))
+        let minH = max(32, min(110, Int((60.0 * config.timeScale * minScale).rounded())))
+        let minFallback: UIColor = config.showSeconds ? .white : config.accent
+        let minColor = config.color(for: .minute, fallback: minFallback)
+        let minFrames = try (0...9).map {
+            try renderTextImage("\($0)", width: minW, height: minH, fontSize: CGFloat(minH) * 0.88, weight: .light, color: minColor, fontKey: config.fontKey(for: .minute))
+        }
         let minCenter = config.center(for: .minute)
         widgets.append(CompiledWidget(
-            kind: .number(valueSrc: 0x1011, digits: 2, alignment: 1, blanking: 0, spacing: 0, frames: config.showSeconds ? whiteDigitFrames : accentDigitFrames),
-            x: Int16(Int(minCenter.x.rounded()) - digitW),
-            y: Int16(Int(minCenter.y.rounded()) - digitH / 2),
-            glyphWidth: digitW
+            kind: .number(valueSrc: 0x1011, digits: 2, alignment: 1, blanking: 0, spacing: 0, frames: minFrames),
+            x: Int16(Int(minCenter.x.rounded()) - minW),
+            y: Int16(Int(minCenter.y.rounded()) - minH / 2),
+            glyphWidth: minW
         ))
 
         if config.showSeconds {
-            let secW = 16
-            let secH = 26
+            let s = config.scale(for: .seconds)
+            let secW = max(10, Int((16 * s).rounded()))
+            let secH = max(16, Int((26 * s).rounded()))
+            let secColor = config.color(for: .seconds, fallback: config.accent)
             let secFrames = try (0...9).map {
-                try renderTextImage("\($0)", width: secW, height: secH, fontSize: 20, weight: .medium, color: config.accent)
+                try renderTextImage("\($0)", width: secW, height: secH, fontSize: 20 * s, weight: .medium, color: secColor, fontKey: config.fontKey(for: .seconds))
             }
             let secCenter = config.center(for: .seconds)
             widgets.append(CompiledWidget(
@@ -143,10 +170,12 @@ struct Band9FaceCompiler {
         }
 
         if config.showAMPM {
-            let ampmW = 36
-            let ampmH = 18
+            let s = config.scale(for: .ampm)
+            let ampmW = max(24, Int((36 * s).rounded()))
+            let ampmH = max(12, Int((18 * s).rounded()))
+            let ampmColor = config.color(for: .ampm, fallback: config.accent)
             let ampmFrames = try ["AM", "PM"].map {
-                try renderTextImage($0, width: ampmW, height: ampmH, fontSize: 12, weight: .bold, color: config.accent)
+                try renderTextImage($0, width: ampmW, height: ampmH, fontSize: 12 * s, weight: .bold, color: ampmColor, fontKey: config.fontKey(for: .ampm))
             }
             let c = config.center(for: .ampm)
             widgets.append(CompiledWidget(
@@ -159,14 +188,18 @@ struct Band9FaceCompiler {
 
         // 4. Date: Day (1812) / Month (1012)
         if config.showDate {
-            let dateW = 12
-            let dateH = 22
+            let s = config.scale(for: .date)
+            let dateW = max(8, Int((12 * s).rounded()))
+            let dateH = max(14, Int((22 * s).rounded()))
+            let slashW = max(6, Int((10 * s).rounded()))
+            let dateColor = config.color(for: .date, fallback: UIColor(white: 0.88, alpha: 1))
+            let dateFont = config.fontKey(for: .date)
             let dateFrames = try (0...9).map {
-                try renderTextImage("\($0)", width: dateW, height: dateH, fontSize: 16, weight: .medium, color: UIColor(white: 0.88, alpha: 1))
+                try renderTextImage("\($0)", width: dateW, height: dateH, fontSize: 16 * s, weight: .medium, color: dateColor, fontKey: dateFont)
             }
-            let slashData = try renderTextImage("/", width: 10, height: dateH, fontSize: 16, weight: .medium, color: config.accent)
+            let slashData = try renderTextImage("/", width: slashW, height: dateH, fontSize: 16 * s, weight: .medium, color: config.accent, fontKey: dateFont)
             let c = config.center(for: .date)
-            let totalDateW = dateW * 2 + 10 + dateW * 2
+            let totalDateW = dateW * 2 + slashW + dateW * 2
             let startX = Int16(Int(c.x.rounded()) - totalDateW / 2)
             let dateY = Int16(Int(c.y.rounded()) - dateH / 2)
 
@@ -176,20 +209,22 @@ struct Band9FaceCompiler {
             ))
             widgets.append(CompiledWidget(
                 kind: .image(slashData),
-                x: Int16(Int(startX) + dateW * 2), y: dateY, glyphWidth: 10
+                x: Int16(Int(startX) + dateW * 2), y: dateY, glyphWidth: slashW
             ))
             widgets.append(CompiledWidget(
                 kind: .number(valueSrc: 0x1012, digits: 2, alignment: 1, blanking: 0, spacing: 0, frames: dateFrames),
-                x: Int16(Int(startX) + dateW * 2 + 10), y: dateY, glyphWidth: dateW
+                x: Int16(Int(startX) + dateW * 2 + slashW), y: dateY, glyphWidth: dateW
             ))
         }
 
         // 5. Vietnamese Lunar Date (Lịch âm)
         if config.showLunarDate {
+            let s = config.scale(for: .lunarDate)
             let lunarText = VietnameseLunarCalendar.shortString()
-            let lw = 86
-            let lh = 20
-            let lunarData = try renderTextImage(lunarText, width: lw, height: lh, fontSize: 13, weight: .semibold, color: config.accent)
+            let lw = max(56, Int((86 * s).rounded()))
+            let lh = max(14, Int((20 * s).rounded()))
+            let lunarColor = config.color(for: .lunarDate, fallback: config.accent)
+            let lunarData = try renderTextImage(lunarText, width: lw, height: lh, fontSize: 13 * s, weight: .semibold, color: lunarColor, fontKey: config.fontKey(for: .lunarDate))
             let c = config.center(for: .lunarDate)
             widgets.append(CompiledWidget(
                 kind: .image(lunarData),
@@ -200,23 +235,26 @@ struct Band9FaceCompiler {
         }
 
         // 6. Health & System Metrics
-        let metricW = 10
-        let metricH = 18
-        let whiteMetricFrames = try (0...9).map {
-            try renderTextImage("\($0)", width: metricW, height: metricH, fontSize: 14, weight: .semibold, color: .white)
-        }
+        func addMetric(kind: WatchWidgetKind, valueSrc: UInt16, digits: UInt8, label: String, badgeColor: UIColor) throws {
+            let s = config.scale(for: kind)
+            let metricW = max(7, Int((10 * s).rounded()))
+            let metricH = max(12, Int((18 * s).rounded()))
+            let labelW = max(16, Int((24 * s).rounded()))
+            let textColor = config.color(for: kind, fallback: .white)
+            let fKey = config.fontKey(for: kind)
 
-        func addMetric(kind: WatchWidgetKind, valueSrc: UInt16, digits: UInt8, label: String, color: UIColor) throws {
+            let numFrames = try (0...9).map {
+                try renderTextImage("\($0)", width: metricW, height: metricH, fontSize: 14 * s, weight: .semibold, color: textColor, fontKey: fKey)
+            }
             let c = config.center(for: kind)
-            let labelW = 24
             let totalW = labelW + metricW * Int(digits)
             let startX = Int(c.x.rounded()) - totalW / 2
             let topY = Int16(Int(c.y.rounded()) - metricH / 2)
 
-            let badge = try renderTextImage(label, width: labelW, height: metricH, fontSize: 11, weight: .bold, color: color)
+            let badge = try renderTextImage(label, width: labelW, height: metricH, fontSize: 11 * s, weight: .bold, color: badgeColor, fontKey: fKey)
             widgets.append(CompiledWidget(kind: .image(badge), x: Int16(startX), y: topY, glyphWidth: labelW))
             widgets.append(CompiledWidget(
-                kind: .number(valueSrc: valueSrc, digits: digits, alignment: 0, blanking: 1, spacing: 0, frames: whiteMetricFrames),
+                kind: .number(valueSrc: valueSrc, digits: digits, alignment: 0, blanking: 1, spacing: 0, frames: numFrames),
                 x: Int16(startX + labelW),
                 y: topY,
                 glyphWidth: metricW
@@ -224,36 +262,40 @@ struct Band9FaceCompiler {
         }
 
         if config.showBattery {
-            try addMetric(kind: .battery, valueSrc: 0x0941, digits: 3, label: "BAT", color: .systemGreen)
+            try addMetric(kind: .battery, valueSrc: 0x0941, digits: 3, label: "BAT", badgeColor: .systemGreen)
         }
         if config.showSteps {
-            try addMetric(kind: .steps, valueSrc: 0x0821, digits: 5, label: "STP", color: config.accent)
+            try addMetric(kind: .steps, valueSrc: 0x0821, digits: 5, label: "STP", badgeColor: config.accent)
         }
         if config.showHeartRate {
-            try addMetric(kind: .heartRate, valueSrc: 0x0822, digits: 3, label: "HR", color: .systemRed)
+            try addMetric(kind: .heartRate, valueSrc: 0x0822, digits: 3, label: "HR", badgeColor: .systemRed)
         }
         if config.showCalories {
-            try addMetric(kind: .calories, valueSrc: 0x0823, digits: 4, label: "CAL", color: .systemOrange)
+            try addMetric(kind: .calories, valueSrc: 0x0823, digits: 4, label: "CAL", badgeColor: .systemOrange)
         }
         if config.showDistance {
-            try addMetric(kind: .distance, valueSrc: 0x0824, digits: 4, label: "KM", color: .systemCyan)
+            try addMetric(kind: .distance, valueSrc: 0x0824, digits: 4, label: "KM", badgeColor: .systemCyan)
         }
         if config.showStanding {
-            try addMetric(kind: .standing, valueSrc: 0x0825, digits: 2, label: "STD", color: .systemYellow)
+            try addMetric(kind: .standing, valueSrc: 0x0825, digits: 2, label: "STD", badgeColor: .systemYellow)
         }
         if config.showWeather {
-            try addMetric(kind: .weather, valueSrc: 0x0831, digits: 2, label: "°C", color: .systemYellow)
+            try addMetric(kind: .weather, valueSrc: 0x0831, digits: 2, label: "°C", badgeColor: .systemYellow)
         }
         if config.showBluetooth {
+            let s = config.scale(for: .bluetooth)
             let c = config.center(for: .bluetooth)
+            let bw = max(14, Int((22 * s).rounded()))
+            let bh = max(12, Int((16 * s).rounded()))
+            let btColor = config.color(for: .bluetooth, fallback: config.accent)
             let btFrames = try ["", "BT"].map {
-                try renderTextImage($0, width: 22, height: 16, fontSize: 10, weight: .bold, color: config.accent)
+                try renderTextImage($0, width: bw, height: bh, fontSize: 10 * s, weight: .bold, color: btColor, fontKey: config.fontKey(for: .bluetooth))
             }
             widgets.append(CompiledWidget(
                 kind: .list(indexSrc: 0x0842, values: [0, 1], frames: btFrames),
-                x: Int16(Int(c.x.rounded()) - 11),
-                y: Int16(Int(c.y.rounded()) - 8),
-                glyphWidth: 22
+                x: Int16(Int(c.x.rounded()) - bw / 2),
+                y: Int16(Int(c.y.rounded()) - bh / 2),
+                glyphWidth: bw
             ))
         }
 
@@ -678,12 +720,13 @@ struct Band9FaceCompiler {
     private static func drawBackgroundLayer(in ctx: UIGraphicsImageRendererContext, size: CGSize, config: DesignConfig) {
         if let bgImage = config.backgroundImage {
             let imgSize = bgImage.size
-            let scale = max(size.width / max(imgSize.width, 1), size.height / max(imgSize.height, 1))
-            let drawW = imgSize.width * scale
-            let drawH = imgSize.height * scale
+            let baseScale = max(size.width / max(imgSize.width, 1), size.height / max(imgSize.height, 1))
+            let totalScale = baseScale * CGFloat(config.backgroundScale)
+            let drawW = imgSize.width * totalScale
+            let drawH = imgSize.height * totalScale
             let rect = CGRect(
-                x: (size.width - drawW) / 2,
-                y: (size.height - drawH) / 2,
+                x: (size.width - drawW) / 2 + CGFloat(config.backgroundOffsetX),
+                y: (size.height - drawH) / 2 + CGFloat(config.backgroundOffsetY),
                 width: drawW,
                 height: drawH
             )
@@ -698,17 +741,21 @@ struct Band9FaceCompiler {
         }
 
         if config.showBrandBadge {
+            let s = config.scale(for: .brandBadge)
             let c = config.center(for: .brandBadge)
+            let dotSize = 6 * s
             config.accent.setFill()
-            ctx.cgContext.fillEllipse(in: CGRect(x: c.x - 36, y: c.y - 3, width: 6, height: 6))
+            ctx.cgContext.fillEllipse(in: CGRect(x: c.x - 36 * s, y: c.y - dotSize / 2, width: dotSize, height: dotSize))
 
+            let badgeFont = CustomFontManager.uiFont(for: config.fontKey(for: .brandBadge), size: 9 * s, weight: .semibold)
+            let badgeColor = config.color(for: .brandBadge, fallback: UIColor(white: 0.65, alpha: 1))
             let attrs: [NSAttributedString.Key: Any] = [
-                .font: UIFont.systemFont(ofSize: 9, weight: .semibold),
-                .foregroundColor: UIColor(white: 0.65, alpha: 1),
+                .font: badgeFont,
+                .foregroundColor: badgeColor,
                 .kern: 1.8
             ]
             let text = NSAttributedString(string: "MI BAND 9", attributes: attrs)
-            text.draw(at: CGPoint(x: c.x - 24, y: c.y - 6))
+            text.draw(at: CGPoint(x: c.x - 24 * s, y: c.y - 6 * s))
         }
     }
 
@@ -724,20 +771,14 @@ struct Band9FaceCompiler {
         return try encodeImageToRLE(img)
     }
 
-    private static func renderTextImage(_ text: String, width: Int, height: Int, fontSize: CGFloat, weight: UIFont.Weight, color: UIColor) throws -> Data {
+    private static func renderTextImage(_ text: String, width: Int, height: Int, fontSize: CGFloat, weight: UIFont.Weight, color: UIColor, fontKey: String? = nil) throws -> Data {
         let size = CGSize(width: width, height: height)
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
         format.opaque = false
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let img = renderer.image { _ in
-            let baseFont = UIFont.monospacedDigitSystemFont(ofSize: fontSize, weight: weight)
-            let font: UIFont
-            if let desc = baseFont.fontDescriptor.withDesign(.rounded) {
-                font = UIFont(descriptor: desc, size: fontSize)
-            } else {
-                font = baseFont
-            }
+            let font = CustomFontManager.uiFont(for: fontKey, size: fontSize, weight: weight)
             let paragraph = NSMutableParagraphStyle()
             paragraph.alignment = .center
             let attrs: [NSAttributedString.Key: Any] = [
@@ -765,7 +806,7 @@ struct Band9FaceCompiler {
             let p = NSMutableParagraphStyle()
             p.alignment = .center
 
-            func drawCentered(_ text: String, at center: CGPoint, font: UIFont, color: UIColor, width: CGFloat = 120, height: CGFloat = 24) {
+            func drawCentered(_ text: String, at center: CGPoint, font: UIFont, color: UIColor, width: CGFloat = 140, height: CGFloat = 28) {
                 let attr = NSAttributedString(string: text, attributes: [
                     .font: font,
                     .foregroundColor: color,
@@ -775,52 +816,92 @@ struct Band9FaceCompiler {
             }
 
             if config.showWeekday {
-                drawCentered("SUN", at: config.center(for: .weekday), font: .systemFont(ofSize: 13, weight: .semibold), color: config.accent)
+                let s = config.scale(for: .weekday)
+                drawCentered(
+                    "SUN",
+                    at: config.center(for: .weekday),
+                    font: CustomFontManager.uiFont(for: config.fontKey(for: .weekday), size: 13 * s, weight: .semibold),
+                    color: config.color(for: .weekday, fallback: config.accent)
+                )
             }
 
-            let digitH = CGFloat(max(44, min(84, Int((60.0 * config.timeScale).rounded()))))
-            let timeFont = UIFont.monospacedDigitSystemFont(ofSize: digitH * 0.88, weight: .light)
-            drawCentered("10", at: config.center(for: .hour), font: timeFont, color: .white, width: 100, height: digitH)
-            drawCentered("09", at: config.center(for: .minute), font: timeFont, color: config.showSeconds ? .white : config.accent, width: 100, height: digitH)
+            let hourH = CGFloat(max(32, min(110, Int((60.0 * config.timeScale * Double(config.scale(for: .hour))).rounded()))))
+            drawCentered(
+                "10",
+                at: config.center(for: .hour),
+                font: CustomFontManager.uiFont(for: config.fontKey(for: .hour), size: hourH * 0.88, weight: .light),
+                color: config.color(for: .hour, fallback: .white),
+                width: 130,
+                height: hourH
+            )
+
+            let minH = CGFloat(max(32, min(110, Int((60.0 * config.timeScale * Double(config.scale(for: .minute))).rounded()))))
+            drawCentered(
+                "09",
+                at: config.center(for: .minute),
+                font: CustomFontManager.uiFont(for: config.fontKey(for: .minute), size: minH * 0.88, weight: .light),
+                color: config.color(for: .minute, fallback: config.showSeconds ? .white : config.accent),
+                width: 130,
+                height: minH
+            )
 
             if config.showSeconds {
-                drawCentered("30", at: config.center(for: .seconds), font: .monospacedDigitSystemFont(ofSize: 20, weight: .medium), color: config.accent, width: 44, height: 26)
+                let s = config.scale(for: .seconds)
+                drawCentered(
+                    "30",
+                    at: config.center(for: .seconds),
+                    font: CustomFontManager.uiFont(for: config.fontKey(for: .seconds), size: 20 * s, weight: .medium),
+                    color: config.color(for: .seconds, fallback: config.accent),
+                    width: 60,
+                    height: 30 * s
+                )
             }
             if config.showAMPM {
-                drawCentered("AM", at: config.center(for: .ampm), font: .systemFont(ofSize: 12, weight: .bold), color: config.accent, width: 40, height: 18)
+                let s = config.scale(for: .ampm)
+                drawCentered(
+                    "AM",
+                    at: config.center(for: .ampm),
+                    font: CustomFontManager.uiFont(for: config.fontKey(for: .ampm), size: 12 * s, weight: .bold),
+                    color: config.color(for: .ampm, fallback: config.accent)
+                )
             }
             if config.showDate {
-                drawCentered("27/12", at: config.center(for: .date), font: .systemFont(ofSize: 16, weight: .medium), color: UIColor(white: 0.88, alpha: 1))
+                let s = config.scale(for: .date)
+                drawCentered(
+                    "27/12",
+                    at: config.center(for: .date),
+                    font: CustomFontManager.uiFont(for: config.fontKey(for: .date), size: 16 * s, weight: .medium),
+                    color: config.color(for: .date, fallback: UIColor(white: 0.88, alpha: 1))
+                )
             }
             if config.showLunarDate {
-                drawCentered(VietnameseLunarCalendar.shortString(), at: config.center(for: .lunarDate), font: .systemFont(ofSize: 13, weight: .semibold), color: config.accent)
+                let s = config.scale(for: .lunarDate)
+                drawCentered(
+                    VietnameseLunarCalendar.shortString(),
+                    at: config.center(for: .lunarDate),
+                    font: CustomFontManager.uiFont(for: config.fontKey(for: .lunarDate), size: 13 * s, weight: .semibold),
+                    color: config.color(for: .lunarDate, fallback: config.accent)
+                )
             }
 
-            let smallFont = UIFont.monospacedDigitSystemFont(ofSize: 12, weight: .semibold)
-            if config.showBattery {
-                drawCentered("BAT 86", at: config.center(for: .battery), font: smallFont, color: .systemGreen)
+            func drawMetric(_ text: String, kind: WatchWidgetKind, fallback: UIColor) {
+                let s = config.scale(for: kind)
+                drawCentered(
+                    text,
+                    at: config.center(for: kind),
+                    font: CustomFontManager.uiFont(for: config.fontKey(for: kind), size: 12 * s, weight: .semibold),
+                    color: config.color(for: kind, fallback: fallback)
+                )
             }
-            if config.showSteps {
-                drawCentered("STP 6842", at: config.center(for: .steps), font: smallFont, color: .white)
-            }
-            if config.showHeartRate {
-                drawCentered("HR 74", at: config.center(for: .heartRate), font: smallFont, color: .systemRed)
-            }
-            if config.showCalories {
-                drawCentered("CAL 248", at: config.center(for: .calories), font: smallFont, color: .systemOrange)
-            }
-            if config.showDistance {
-                drawCentered("KM 4.6", at: config.center(for: .distance), font: smallFont, color: .systemCyan)
-            }
-            if config.showStanding {
-                drawCentered("STD 8", at: config.center(for: .standing), font: smallFont, color: .systemYellow)
-            }
-            if config.showWeather {
-                drawCentered("28°C", at: config.center(for: .weather), font: smallFont, color: .systemYellow)
-            }
-            if config.showBluetooth {
-                drawCentered("BT", at: config.center(for: .bluetooth), font: smallFont, color: config.accent)
-            }
+
+            if config.showBattery { drawMetric("BAT 86", kind: .battery, fallback: .systemGreen) }
+            if config.showSteps { drawMetric("STP 6842", kind: .steps, fallback: .white) }
+            if config.showHeartRate { drawMetric("HR 74", kind: .heartRate, fallback: .systemRed) }
+            if config.showCalories { drawMetric("CAL 248", kind: .calories, fallback: .systemOrange) }
+            if config.showDistance { drawMetric("KM 4.6", kind: .distance, fallback: .systemCyan) }
+            if config.showStanding { drawMetric("STD 8", kind: .standing, fallback: .systemYellow) }
+            if config.showWeather { drawMetric("28°C", kind: .weather, fallback: .systemYellow) }
+            if config.showBluetooth { drawMetric("BT", kind: .bluetooth, fallback: config.accent) }
         }
         return try encodeImageToRLE(img)
     }

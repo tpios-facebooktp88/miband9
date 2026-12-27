@@ -351,12 +351,14 @@ struct StudioView: View {
     @StateObject private var bluetooth = BandBLEManager()
     @AppStorage("xiaomi_auth_key") private var authKeyHex = ""
     @AppStorage("xiaomi_device_id") private var deviceId = ""
-    @State private var faceTitle = "MiBand9 Studio"
-    @State private var faceId = Band9FaceCompiler.generateRandomFaceId()
+    @AppStorage("face_title") private var faceTitle = "MiBand9 Studio"
+    @AppStorage("face_id") private var faceId = Band9FaceCompiler.generateRandomFaceId()
 
     enum ActivePicker: Identifiable {
         case faceFile
         case manifestFiles
+        case fontFile
+        case binPreview
         var id: Int { hashValue }
     }
 
@@ -379,7 +381,14 @@ struct StudioView: View {
                         Text("Xiaomi Smart Band 9 · BLE V2").font(.caption).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
 
-                    WatchFaceStudioPanel(settings: settings)
+                    WatchFaceStudioPanel(
+                        settings: settings,
+                        onPickFontFile: { activePicker = .fontFile },
+                        onPickBinPreview: { activePicker = .binPreview },
+                        onInstallBinData: { data, name in
+                            installRawFaceData(data, fileName: name)
+                        }
+                    )
 
                     WatchfaceInstallPanel(
                         settings: settings,
@@ -401,7 +410,7 @@ struct StudioView: View {
                         onError: { showMessage($0) }
                     )
 
-                    Text("MiBand 9 Studio · v0.3.4 (12)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("MiBand 9 Studio · v0.4.0").font(.caption2).foregroundStyle(.tertiary)
                 }.padding()
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -429,6 +438,26 @@ struct StudioView: View {
                         activePicker = nil
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                             handleManifestSelection(urls)
+                        }
+                    } onCancel: {
+                        activePicker = nil
+                    }
+                case .fontFile:
+                    DocumentPickerView(contentTypes: [.font, .item], allowsMultipleSelection: true) { urls in
+                        activePicker = nil
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            handleImportedFonts(urls)
+                        }
+                    } onCancel: {
+                        activePicker = nil
+                    }
+                case .binPreview:
+                    DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: false) { urls in
+                        activePicker = nil
+                        if let url = urls.first {
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                                handleBinPreviewFile(url)
+                            }
                         }
                     } onCancel: {
                         activePicker = nil
@@ -483,6 +512,7 @@ struct StudioView: View {
     }
 
     private func compileCurrentDesign() throws -> Data {
+        let uiColors = settings.widgetColors.mapValues { $0.uiColor }
         let config = Band9FaceCompiler.DesignConfig(
             faceId: faceId,
             title: faceTitle,
@@ -505,7 +535,13 @@ struct StudioView: View {
             backgroundColor: UIColor(settings.backgroundColor),
             backgroundImage: settings.backgroundImage,
             backgroundDim: settings.backgroundDim,
-            positions: settings.positions
+            backgroundScale: settings.backgroundScale,
+            backgroundOffsetX: settings.backgroundOffsetX,
+            backgroundOffsetY: settings.backgroundOffsetY,
+            positions: settings.positions,
+            widgetScales: settings.widgetScales,
+            widgetColors: uiColors,
+            widgetFonts: settings.widgetFonts
         )
         return try Band9FaceCompiler.compile(config: config)
     }
@@ -535,6 +571,49 @@ struct StudioView: View {
         }
     }
 
+    private func handleImportedFonts(_ urls: [URL]) {
+        var added: [FontOption] = []
+        var lastError: Error?
+        for url in urls {
+            do {
+                let opt = try CustomFontManager.shared.importFont(from: url)
+                added.append(opt)
+            } catch {
+                lastError = error
+            }
+        }
+        if let first = added.first {
+            settings.setFontKey(first.id, for: settings.selectedWidget)
+            let names = added.map(\.displayName).joined(separator: ", ")
+            showMessage("Đã thêm \(added.count) font (\(names)) và áp dụng cho mục \"\(settings.selectedWidget.shortLabel)\"!")
+        } else if let lastError {
+            showMessage(lastError.localizedDescription)
+        }
+    }
+
+    private func handleBinPreviewFile(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            let parsed = try Band9FaceParser.parse(data: data, fileName: url.lastPathComponent)
+            settings.importedBinPreview = parsed
+        } catch {
+            showMessage(error.localizedDescription)
+        }
+    }
+
+    private func installRawFaceData(_ data: Data, fileName: String) {
+        Task {
+            do {
+                try await bluetooth.xiaomiSession.installWatchface(faceData: data)
+                showMessage("Đã cài đặt mặt đồng hồ từ file \(fileName) lên Mi Band 9!")
+            } catch {
+                showMessage(error.localizedDescription)
+            }
+        }
+    }
+
     private func handleImportedFile(_ result: Result<URL, Error>) {
         switch result {
         case .failure(let error):
@@ -544,14 +623,7 @@ struct StudioView: View {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
                 let data = try Data(contentsOf: url)
-                Task {
-                    do {
-                        try await bluetooth.xiaomiSession.installWatchface(faceData: data)
-                        showMessage("Đã cài đặt mặt đồng hồ từ file \(url.lastPathComponent) lên Mi Band 9!")
-                    } catch {
-                        showMessage(error.localizedDescription)
-                    }
-                }
+                installRawFaceData(data, fileName: url.lastPathComponent)
             } catch {
                 showMessage("Lỗi đọc file: \(error.localizedDescription)")
             }

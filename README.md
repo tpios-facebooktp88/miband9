@@ -2,15 +2,23 @@
 
 iOS app for designing, compiling, and installing Xiaomi Smart Band 9 watch faces over Bluetooth Low Energy (BLE V2).
 
-Current app version: **0.3.4 (build 12)** · Latest IPA release: `miband-8`.
+Current app version: **0.4.0** · Automated `.ipa` builds via GitHub Actions (`ios-ipa.yml`).
 
 ## Features implemented
 
-- **Watch face designer & live preview**:
-  - 192 × 490 display aspect ratio with 1-second live updates.
-  - Controls for seconds visibility, Gregorian date visibility, hour/minute scale, accent color, watch-face title, and 9-digit numeric ID.
+- **Split Watch Face Studio & Interactive Preview ([`WatchFaceDesigner.swift`](MiBand9Studio/WatchFaceDesigner.swift))**:
+  - **Left controls / Right compact Band 9 preview**: True-to-scale `192 × 490` Band 9 capsule preview on the right with 1-second live updates, paired with a 4-tab designer (**Nền**, **Mục**, **Vị trí**, **Font**) on the left.
+  - **Interactive positioning**: Tap and drag any widget directly on the watch face preview, or use the **D-pad arrow buttons (`↑ ↓ ← →`)** (`1px` / `2px` / `5px` steps) and X/Y sliders in the **Vị trí** tab.
+  - **Full Band 9 widget suite + Vietnamese Lunar Calendar**: Hour (`0x0811`), Minute (`0x1011`), Seconds (`0x1811`), AM/PM (`0x2011`), Weekday (`0x2012`), Gregorian Date (`0x1812`/`0x1012`), Vietnamese Lunar Calendar (`ÂL`), Battery % (`0x0941`), Steps (`0x0821`), Heart Rate (`0x0822`), Calories (`0x0823`), Distance (`0x0824`), Standing (`0x0825`), Weather (`0x0831`), Bluetooth (`0x0842`), and Brand Badge.
+  - **Per-widget scale, color, and font**: Independently resize (`50%–220%`), recolor, and assign a custom font to every individual widget.
+  - **Custom iPhone photo background**: Pick photos via `PhotosPicker` with zoom (`50%–300%`), X/Y pan, and overlay dimming (`0%–85%`).
+  - **Auto-persistence**: Automatically saves all design settings, widget positions/scales/colors/fonts, background image, face title/ID, Auth Key (`@AppStorage`), and Device ID across app restarts and reconnects.
+- **Custom Font Manager ([`CustomFontManager.swift`](MiBand9Studio/CustomFontManager.swift))**:
+  - Import multiple `.ttf` / `.otf` fonts from iPhone Files, persist them in `Application Support/CustomFonts/`, register via `CTFontManagerRegisterFontsForURL`, and assign per-widget in both live preview and compiled `.face` assets.
+- **`.bin` / `.face` Preview Decoder ([`Band9FaceParser.swift`](MiBand9Studio/Band9FaceParser.swift))**:
+  - Open `.bin` or `.face` watchface files from iPhone Files, decode Band 9 RLE RGB565+Alpha (`E0 21 A5 5A`) previews into `UIImage` directly inside the Band 9 preview bezel, and optionally install them onto the band.
 - **Band 9 `.face` v2 compiler ([`Band9FaceCompiler.swift`](MiBand9Studio/Band9FaceCompiler.swift))**:
-  - Renders watch-face assets via CoreGraphics and encodes them to Band 9 **RGB565+Alpha RLE v10** (`E0 21 A5 5A`).
+  - Renders watch-face assets via CoreGraphics (applying custom fonts, per-widget colors/scales, background zoom/pan/dim) and encodes them to Band 9 **RGB565+Alpha RLE v10** (`E0 21 A5 5A`).
   - Packs the v2 `.face` binary (`5A A5 34 12`, 168-byte header, 88-byte face descriptor, resource index tables, element/widget payloads, and `192 × 490` preview).
   - Supports exporting `.face` files via iOS Share Sheet and importing existing `.face` files from Files.
 - **Mi Fitness `manifest.sqlite` extractor ([`MiFitnessManifestParser.swift`](MiBand9Studio/MiFitnessManifestParser.swift))**:
@@ -25,7 +33,10 @@ Current app version: **0.3.4 (build 12)** · Latest IPA release: `miband-8`.
 
 ## Project structure
 
-- `MiBand9Studio/MiBand9StudioApp.swift` — SwiftUI UI (`StudioView`, `BluetoothConnectionPanel`, `WatchfaceInstallPanel`, `WatchFacePreview`, `DocumentPickerView`) and `BandBLEManager`.
+- `MiBand9Studio/MiBand9StudioApp.swift` — SwiftUI root (`StudioView`, `BluetoothConnectionPanel`, `WatchfaceInstallPanel`, `DocumentPickerView`) and `BandBLEManager`.
+- `MiBand9Studio/WatchFaceDesigner.swift` — Split designer UI (`WatchFaceStudioPanel`, `InteractiveWatchFacePreview`), `FaceSettings` auto-persistence, `VietnameseLunarCalendar`, and `WatchWidgetKind`.
+- `MiBand9Studio/CustomFontManager.swift` — Persistent `.ttf`/`.otf` font importer and CoreText font resolver.
+- `MiBand9Studio/Band9FaceParser.swift` — Band 9 `.bin`/`.face` v2 parser and RLE RGB565+A decoder for live previewing external watchface files.
 - `MiBand9Studio/MiBandCrypto.swift` — Auth key parser, `HMAC-SHA256`, `miwear-auth` key derivation, `AES-128-CTR`, `AES-128-CCM`, `MD5`, `CRC-16/ARC`, `CRC-32`.
 - `MiBand9Studio/XiaomiProto.swift` — Minimal Protobuf2 wire encoder/decoder for Xiaomi Wear commands.
 - `MiBand9Studio/XiaomiBandSession.swift` — BLE V2 framing, auth handshake, device/watchface queries, and `DataUpload` installer.

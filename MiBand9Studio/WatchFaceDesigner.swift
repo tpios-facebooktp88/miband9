@@ -1,8 +1,41 @@
 import SwiftUI
 import PhotosUI
 import UIKit
+import Combine
 
-enum WatchWidgetKind: String, CaseIterable, Identifiable {
+struct CodableColor: Codable, Equatable {
+    var red: Double
+    var green: Double
+    var blue: Double
+    var alpha: Double
+
+    init(color: Color) {
+        let ui = UIColor(color)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        ui.getRed(&r, green: &g, blue: &b, alpha: &a)
+        self.red = Double(r)
+        self.green = Double(g)
+        self.blue = Double(b)
+        self.alpha = Double(a)
+    }
+
+    init(red: Double, green: Double, blue: Double, alpha: Double = 1.0) {
+        self.red = red
+        self.green = green
+        self.blue = blue
+        self.alpha = alpha
+    }
+
+    var swiftUIColor: Color {
+        Color(red: red, green: green, blue: blue, opacity: alpha)
+    }
+
+    var uiColor: UIColor {
+        UIColor(red: red, green: green, blue: blue, alpha: alpha)
+    }
+}
+
+enum WatchWidgetKind: String, CaseIterable, Identifiable, Codable {
     case hour
     case minute
     case seconds
@@ -128,6 +161,34 @@ enum VietnameseLunarCalendar {
     }
 }
 
+private struct PersistedFaceDesign: Codable {
+    var showSeconds: Bool
+    var showAMPM: Bool
+    var showWeekday: Bool
+    var showDate: Bool
+    var showLunarDate: Bool
+    var showBattery: Bool
+    var showSteps: Bool
+    var showHeartRate: Bool
+    var showCalories: Bool
+    var showDistance: Bool
+    var showStanding: Bool
+    var showWeather: Bool
+    var showBluetooth: Bool
+    var showBrandBadge: Bool
+    var timeScale: Double
+    var accent: CodableColor
+    var backgroundColor: CodableColor
+    var backgroundDim: Double
+    var backgroundScale: Double
+    var backgroundOffsetX: Double
+    var backgroundOffsetY: Double
+    var positions: [String: [Double]]
+    var widgetScales: [String: Double]
+    var widgetColors: [String: CodableColor]
+    var widgetFonts: [String: String]
+}
+
 @MainActor
 final class FaceSettings: ObservableObject {
     // Thời gian & Lịch
@@ -154,22 +215,120 @@ final class FaceSettings: ObservableObject {
     @Published var backgroundColor = Color.black
     @Published var backgroundImage: UIImage?
     @Published var backgroundDim = 0.35
+    @Published var backgroundScale = 1.0
+    @Published var backgroundOffsetX = 0.0
+    @Published var backgroundOffsetY = 0.0
 
-    // Chỉnh sửa vị trí trực tiếp trên mặt đồng hồ
+    // Tùy chỉnh từng chức năng: Vị trí, Thu phóng, Màu sắc, Font chữ
     @Published var selectedWidget: WatchWidgetKind = .hour
     @Published var isDragLocked = false
     @Published var positions: [WatchWidgetKind: CGPoint] = Dictionary(
         uniqueKeysWithValues: WatchWidgetKind.allCases.map { ($0, $0.defaultPosition) }
     )
+    @Published var widgetScales: [WatchWidgetKind: Double] = [:]
+    @Published var widgetColors: [WatchWidgetKind: CodableColor] = [:]
+    @Published var widgetFonts: [WatchWidgetKind: String] = [:]
+
+    // Xem trước file .bin / .face từ iPhone
+    @Published var importedBinPreview: ParsedWatchFace?
+
+    private var saveCancellable: AnyCancellable?
+    private var isRestoring = false
+
+    private var saveDirectory: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return appSupport.appendingPathComponent("SavedDesign", isDirectory: true)
+    }
+
+    private var settingsURL: URL { saveDirectory.appendingPathComponent("settings.json") }
+    private var bgImageURL: URL { saveDirectory.appendingPathComponent("background.png") }
+
+    init() {
+        try? FileManager.default.createDirectory(at: saveDirectory, withIntermediateDirectories: true)
+        loadState()
+        saveCancellable = objectWillChange
+            .debounce(for: .milliseconds(300), scheduler: RunLoop.main)
+            .sink { [weak self] _ in
+                self?.saveState()
+            }
+    }
 
     func position(for kind: WatchWidgetKind) -> CGPoint {
         positions[kind] ?? kind.defaultPosition
     }
 
     func setPosition(_ point: CGPoint, for kind: WatchWidgetKind) {
-        let clampedX = min(max(point.x, 18), 174)
-        let clampedY = min(max(point.y, 18), 472)
+        let clampedX = min(max(point.x, 12), 180)
+        let clampedY = min(max(point.y, 12), 478)
         positions[kind] = CGPoint(x: clampedX.rounded(), y: clampedY.rounded())
+    }
+
+    func nudge(_ kind: WatchWidgetKind, dx: CGFloat, dy: CGFloat) {
+        let current = position(for: kind)
+        setPosition(CGPoint(x: current.x + dx, y: current.y + dy), for: kind)
+    }
+
+    func scale(for kind: WatchWidgetKind) -> Double {
+        widgetScales[kind] ?? 1.0
+    }
+
+    func setScale(_ scale: Double, for kind: WatchWidgetKind) {
+        widgetScales[kind] = min(max(scale, 0.5), 2.2)
+    }
+
+    func customColor(for kind: WatchWidgetKind) -> Color? {
+        widgetColors[kind]?.swiftUIColor
+    }
+
+    func resolvedColor(for kind: WatchWidgetKind) -> Color {
+        if let custom = widgetColors[kind] {
+            return custom.swiftUIColor
+        }
+        switch kind {
+        case .hour, .steps, .calories, .distance, .standing, .weather:
+            return .white
+        case .minute:
+            return showSeconds ? .white : accent
+        case .seconds, .ampm, .weekday, .lunarDate, .bluetooth:
+            return accent
+        case .date:
+            return Color.white.opacity(0.88)
+        case .battery:
+            return .white
+        case .heartRate:
+            return .white
+        case .brandBadge:
+            return Color.white.opacity(0.65)
+        }
+    }
+
+    func resolvedUIColor(for kind: WatchWidgetKind) -> UIColor {
+        if let custom = widgetColors[kind] {
+            return custom.uiColor
+        }
+        return UIColor(resolvedColor(for: kind))
+    }
+
+    func setColor(_ color: Color?, for kind: WatchWidgetKind) {
+        if let color {
+            widgetColors[kind] = CodableColor(color: color)
+        } else {
+            widgetColors.removeValue(forKey: kind)
+        }
+    }
+
+    func fontKey(for kind: WatchWidgetKind) -> String {
+        widgetFonts[kind] ?? "system-rounded"
+    }
+
+    func setFontKey(_ key: String, for kind: WatchWidgetKind) {
+        widgetFonts[kind] = key
+    }
+
+    func applyFontToAll(_ key: String) {
+        for kind in WatchWidgetKind.allCases {
+            widgetFonts[kind] = key
+        }
     }
 
     func resetPositions() {
@@ -180,6 +339,12 @@ final class FaceSettings: ObservableObject {
 
     func resetPosition(for kind: WatchWidgetKind) {
         positions[kind] = kind.defaultPosition
+    }
+
+    func resetBackgroundTransform() {
+        backgroundScale = 1.0
+        backgroundOffsetX = 0.0
+        backgroundOffsetY = 0.0
     }
 
     func isVisible(_ kind: WatchWidgetKind) -> Bool {
@@ -201,12 +366,123 @@ final class FaceSettings: ObservableObject {
         case .brandBadge: return showBrandBadge
         }
     }
+
+    func saveBackgroundImage(_ image: UIImage?) {
+        if let image, let png = image.pngData() {
+            try? png.write(to: bgImageURL, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: bgImageURL)
+        }
+    }
+
+    func saveState() {
+        guard !isRestoring else { return }
+        let posMap = Dictionary(uniqueKeysWithValues: positions.map { ($0.key.rawValue, [Double($0.value.x), Double($0.value.y)]) })
+        let scaleMap = Dictionary(uniqueKeysWithValues: widgetScales.map { ($0.key.rawValue, $0.value) })
+        let colorMap = Dictionary(uniqueKeysWithValues: widgetColors.map { ($0.key.rawValue, $0.value) })
+        let fontMap = Dictionary(uniqueKeysWithValues: widgetFonts.map { ($0.key.rawValue, $0.value) })
+
+        let payload = PersistedFaceDesign(
+            showSeconds: showSeconds,
+            showAMPM: showAMPM,
+            showWeekday: showWeekday,
+            showDate: showDate,
+            showLunarDate: showLunarDate,
+            showBattery: showBattery,
+            showSteps: showSteps,
+            showHeartRate: showHeartRate,
+            showCalories: showCalories,
+            showDistance: showDistance,
+            showStanding: showStanding,
+            showWeather: showWeather,
+            showBluetooth: showBluetooth,
+            showBrandBadge: showBrandBadge,
+            timeScale: timeScale,
+            accent: CodableColor(color: accent),
+            backgroundColor: CodableColor(color: backgroundColor),
+            backgroundDim: backgroundDim,
+            backgroundScale: backgroundScale,
+            backgroundOffsetX: backgroundOffsetX,
+            backgroundOffsetY: backgroundOffsetY,
+            positions: posMap,
+            widgetScales: scaleMap,
+            widgetColors: colorMap,
+            widgetFonts: fontMap
+        )
+        if let data = try? JSONEncoder().encode(payload) {
+            try? data.write(to: settingsURL, options: .atomic)
+        }
+    }
+
+    private func loadState() {
+        isRestoring = true
+        defer { isRestoring = false }
+
+        if FileManager.default.fileExists(atPath: bgImageURL.path),
+           let img = UIImage(contentsOfFile: bgImageURL.path) {
+            backgroundImage = img
+        }
+
+        guard let data = try? Data(contentsOf: settingsURL),
+              let saved = try? JSONDecoder().decode(PersistedFaceDesign.self, from: data) else {
+            return
+        }
+
+        showSeconds = saved.showSeconds
+        showAMPM = saved.showAMPM
+        showWeekday = saved.showWeekday
+        showDate = saved.showDate
+        showLunarDate = saved.showLunarDate
+        showBattery = saved.showBattery
+        showSteps = saved.showSteps
+        showHeartRate = saved.showHeartRate
+        showCalories = saved.showCalories
+        showDistance = saved.showDistance
+        showStanding = saved.showStanding
+        showWeather = saved.showWeather
+        showBluetooth = saved.showBluetooth
+        showBrandBadge = saved.showBrandBadge
+        timeScale = saved.timeScale
+        accent = saved.accent.swiftUIColor
+        backgroundColor = saved.backgroundColor.swiftUIColor
+        backgroundDim = saved.backgroundDim
+        backgroundScale = saved.backgroundScale
+        backgroundOffsetX = saved.backgroundOffsetX
+        backgroundOffsetY = saved.backgroundOffsetY
+
+        for (raw, coords) in saved.positions where coords.count == 2 {
+            if let kind = WatchWidgetKind(rawValue: raw) {
+                positions[kind] = CGPoint(x: coords[0], y: coords[1])
+            }
+        }
+        for (raw, val) in saved.widgetScales {
+            if let kind = WatchWidgetKind(rawValue: raw) {
+                widgetScales[kind] = val
+            }
+        }
+        for (raw, col) in saved.widgetColors {
+            if let kind = WatchWidgetKind(rawValue: raw) {
+                widgetColors[kind] = col
+            }
+        }
+        for (raw, fKey) in saved.widgetFonts {
+            if let kind = WatchWidgetKind(rawValue: raw) {
+                widgetFonts[kind] = fKey
+            }
+        }
+    }
 }
 
 struct WatchFaceStudioPanel: View {
     @ObservedObject var settings: FaceSettings
+    @ObservedObject var fontManager = CustomFontManager.shared
+    let onPickFontFile: () -> Void
+    let onPickBinPreview: () -> Void
+    let onInstallBinData: (Data, String) -> Void
+
     @State private var selectedPhotoItem: PhotosPickerItem?
     @State private var activeTab = 0
+    @State private var nudgeStep: CGFloat = 2
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -216,12 +492,14 @@ struct WatchFaceStudioPanel: View {
                     .tracking(1)
                     .foregroundStyle(.secondary)
                 Spacer()
-                Text("192 × 490")
-                    .font(.caption2.monospacedDigit().bold())
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .background(Color(uiColor: .tertiarySystemBackground), in: Capsule())
-                    .foregroundStyle(.secondary)
+                Button {
+                    onPickBinPreview()
+                } label: {
+                    Label("Mở .bin/.face", systemImage: "doc.viewfinder")
+                        .font(.caption2.bold())
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.mini)
             }
 
             HStack(alignment: .top, spacing: 12) {
@@ -241,7 +519,9 @@ struct WatchFaceStudioPanel: View {
                 if let data = try? await newItem.loadTransferable(type: Data.self),
                    let img = UIImage(data: data) {
                     await MainActor.run {
+                        settings.importedBinPreview = nil
                         settings.backgroundImage = img
+                        settings.saveBackgroundImage(img)
                     }
                 }
             }
@@ -252,25 +532,29 @@ struct WatchFaceStudioPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             Picker("Tab", selection: $activeTab) {
                 Text("Nền").tag(0)
-                Text("Tính năng").tag(1)
+                Text("Mục").tag(1)
                 Text("Vị trí").tag(2)
+                Text("Font").tag(3)
             }
             .pickerStyle(.segmented)
             .controlSize(.small)
 
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 10) {
-                    if activeTab == 0 {
+                    switch activeTab {
+                    case 0:
                         backgroundAndStyleTab
-                    } else if activeTab == 1 {
+                    case 1:
                         watchFunctionsTab
-                    } else {
-                        positionEditorTab
+                    case 2:
+                        positionAndScaleTab
+                    default:
+                        fontManagerTab
                     }
                 }
                 .padding(.trailing, 2)
             }
-            .frame(height: 318)
+            .frame(height: 328)
         }
     }
 
@@ -288,16 +572,55 @@ struct WatchFaceStudioPanel: View {
             .tint(settings.accent)
 
             if settings.backgroundImage != nil {
-                Button(role: .destructive) {
-                    settings.backgroundImage = nil
-                    selectedPhotoItem = nil
-                } label: {
-                    Label("Xóa ảnh nền", systemImage: "trash")
-                        .font(.caption2.bold())
-                        .frame(maxWidth: .infinity)
+                HStack(spacing: 6) {
+                    Button(role: .destructive) {
+                        settings.backgroundImage = nil
+                        settings.saveBackgroundImage(nil)
+                        selectedPhotoItem = nil
+                    } label: {
+                        Label("Xóa ảnh", systemImage: "trash")
+                            .font(.caption2.bold())
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+
+                    Button {
+                        settings.resetBackgroundTransform()
+                    } label: {
+                        Label("Khớp khung", systemImage: "arrow.up.left.and.arrow.down.right")
+                            .font(.caption2.bold())
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Thu phóng nền").font(.caption2)
+                        Spacer()
+                        Text("\(Int(settings.backgroundScale * 100))%")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $settings.backgroundScale, in: 0.5...3.0, step: 0.05)
+                        .tint(settings.accent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Dịch ngang / dọc").font(.caption2)
+                        Spacer()
+                        Text("\(Int(settings.backgroundOffsetX)), \(Int(settings.backgroundOffsetY))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $settings.backgroundOffsetX, in: -96...96, step: 2)
+                        .tint(settings.accent)
+                    Slider(value: $settings.backgroundOffsetY, in: -245...245, step: 2)
+                        .tint(settings.accent)
+                }
 
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
@@ -307,7 +630,7 @@ struct WatchFaceStudioPanel: View {
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    Slider(value: $settings.backgroundDim, in: 0...0.8, step: 0.05)
+                    Slider(value: $settings.backgroundDim, in: 0...0.85, step: 0.05)
                         .tint(settings.accent)
                 }
             } else {
@@ -317,13 +640,13 @@ struct WatchFaceStudioPanel: View {
 
             Divider()
 
-            Text("KIỂU CHỮ & MÀU SẮC").font(.caption2.bold()).foregroundStyle(.secondary)
-            ColorPicker("Màu nhấn", selection: $settings.accent, supportsOpacity: false)
+            Text("CHUNG & MÀU NHẤN").font(.caption2.bold()).foregroundStyle(.secondary)
+            ColorPicker("Màu nhấn chính", selection: $settings.accent, supportsOpacity: false)
                 .font(.caption)
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text("Cỡ chữ giờ").font(.caption2)
+                    Text("Cỡ giờ & phút chung").font(.caption2)
                     Spacer()
                     Text("\(Int(settings.timeScale * 100))%")
                         .font(.caption2.monospacedDigit())
@@ -346,6 +669,8 @@ struct WatchFaceStudioPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             Group {
                 Text("THỜI GIAN & LỊCH").font(.caption2.bold()).foregroundStyle(.secondary)
+                widgetToggleRow("Giờ", kind: .hour, isOn: .constant(true), lockToggle: true)
+                widgetToggleRow("Phút", kind: .minute, isOn: .constant(true), lockToggle: true)
                 widgetToggleRow("Giây", kind: .seconds, isOn: $settings.showSeconds)
                 widgetToggleRow("AM / PM", kind: .ampm, isOn: $settings.showAMPM)
                 widgetToggleRow("Thứ", kind: .weekday, isOn: $settings.showWeekday)
@@ -377,7 +702,7 @@ struct WatchFaceStudioPanel: View {
         .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private func widgetToggleRow(_ title: String, kind: WatchWidgetKind, isOn: Binding<Bool>) -> some View {
+    private func widgetToggleRow(_ title: String, kind: WatchWidgetKind, isOn: Binding<Bool>, lockToggle: Bool = false) -> some View {
         HStack(spacing: 6) {
             Button {
                 settings.selectedWidget = kind
@@ -389,7 +714,7 @@ struct WatchFaceStudioPanel: View {
                         .frame(width: 14)
                     Text(title)
                         .font(.caption)
-                        .foregroundStyle(.primary)
+                        .foregroundStyle(settings.selectedWidget == kind ? settings.accent : .primary)
                         .lineLimit(1)
                 }
             }
@@ -397,107 +722,173 @@ struct WatchFaceStudioPanel: View {
 
             Spacer(minLength: 4)
 
-            Toggle("", isOn: isOn)
-                .labelsHidden()
-                .controlSize(.mini)
-                .tint(settings.accent)
-                .onChange(of: isOn.wrappedValue) { enabled in
-                    if enabled {
-                        settings.selectedWidget = kind
+            if !lockToggle {
+                Toggle("", isOn: isOn)
+                    .labelsHidden()
+                    .controlSize(.mini)
+                    .tint(settings.accent)
+                    .onChange(of: isOn.wrappedValue) { enabled in
+                        if enabled {
+                            settings.selectedWidget = kind
+                        }
                     }
-                }
+            } else {
+                Text("Luôn bật")
+                    .font(.caption2)
+                    .foregroundStyle(.tertiary)
+            }
         }
     }
 
-    private var positionEditorTab: some View {
-        let currentPos = settings.position(for: settings.selectedWidget)
+    private var positionAndScaleTab: some View {
+        let kind = settings.selectedWidget
+        let currentPos = settings.position(for: kind)
+        let currentScale = settings.scale(for: kind)
+
         return VStack(alignment: .leading, spacing: 10) {
-            Text("CHỈNH VỊ TRÍ PHẦN TỬ").font(.caption2.bold()).foregroundStyle(.secondary)
+            Text("CHỌN MỤC ĐỂ CHỈNH").font(.caption2.bold()).foregroundStyle(.secondary)
 
-            Text("Chạm & kéo trực tiếp từng phần trên mặt đồng hồ bên phải để đổi vị trí.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+            widgetSelectorMenu
 
-            Menu {
-                ForEach(WatchWidgetKind.allCases.filter { settings.isVisible($0) }) { kind in
-                    Button {
-                        settings.selectedWidget = kind
-                    } label: {
-                        Label(kind.displayName, systemImage: kind.systemImage)
+            // D-pad mũi tên Lên / Xuống / Trái / Phải
+            VStack(spacing: 6) {
+                HStack {
+                    Text("Di chuyển từng bước").font(.caption2.bold()).foregroundStyle(.secondary)
+                    Spacer()
+                    Picker("Bước", selection: $nudgeStep) {
+                        Text("1px").tag(CGFloat(1))
+                        Text("2px").tag(CGFloat(2))
+                        Text("5px").tag(CGFloat(5))
                     }
+                    .pickerStyle(.segmented)
+                    .frame(width: 112)
+                    .controlSize(.mini)
                 }
-            } label: {
-                HStack {
-                    Image(systemName: settings.selectedWidget.systemImage)
-                    Text(settings.selectedWidget.shortLabel)
-                        .lineLimit(1)
-                    Spacer()
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.caption2)
+
+                VStack(spacing: 4) {
+                    Button {
+                        settings.nudge(kind, dx: 0, dy: -nudgeStep)
+                    } label: {
+                        Image(systemName: "arrow.up")
+                            .frame(width: 38, height: 26)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+
+                    HStack(spacing: 12) {
+                        Button {
+                            settings.nudge(kind, dx: -nudgeStep, dy: 0)
+                        } label: {
+                            Image(systemName: "arrow.left")
+                                .frame(width: 38, height: 26)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+
+                        Text("\(Int(currentPos.x)), \(Int(currentPos.y))")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .frame(minWidth: 46)
+
+                        Button {
+                            settings.nudge(kind, dx: nudgeStep, dy: 0)
+                        } label: {
+                            Image(systemName: "arrow.right")
+                                .frame(width: 38, height: 26)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
+                    Button {
+                        settings.nudge(kind, dx: 0, dy: nudgeStep)
+                    } label: {
+                        Image(systemName: "arrow.down")
+                            .frame(width: 38, height: 26)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
                 }
-                .font(.caption.bold())
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+                .frame(maxWidth: .infinity)
             }
 
+            Divider()
+
+            // Thu phóng từng chức năng
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Trục X").font(.caption2)
+                    Text("Thu phóng mục này").font(.caption2)
                     Spacer()
-                    Text("\(Int(currentPos.x)) / 192")
+                    Text("\(Int(currentScale * 100))%")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.secondary)
                 }
                 Slider(
                     value: Binding(
-                        get: { Double(settings.position(for: settings.selectedWidget).x) },
-                        set: { newX in
-                            let old = settings.position(for: settings.selectedWidget)
-                            settings.setPosition(CGPoint(x: newX, y: old.y), for: settings.selectedWidget)
-                        }
+                        get: { settings.scale(for: kind) },
+                        set: { settings.setScale($0, for: kind) }
                     ),
-                    in: 18...174,
-                    step: 1
+                    in: 0.5...2.2,
+                    step: 0.05
                 )
                 .tint(settings.accent)
             }
 
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Trục Y").font(.caption2)
-                    Spacer()
-                    Text("\(Int(currentPos.y)) / 490")
-                        .font(.caption2.monospacedDigit())
-                        .foregroundStyle(.secondary)
+            // Đổi màu từng chức năng
+            HStack {
+                ColorPicker(
+                    "Màu mục này",
+                    selection: Binding(
+                        get: { settings.resolvedColor(for: kind) },
+                        set: { settings.setColor($0, for: kind) }
+                    ),
+                    supportsOpacity: false
+                )
+                .font(.caption)
+
+                if settings.customColor(for: kind) != nil {
+                    Button("Mặc định") {
+                        settings.setColor(nil, for: kind)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
                 }
+            }
+
+            // Tinh chỉnh X / Y bằng thanh trượt
+            VStack(alignment: .leading, spacing: 2) {
+                HStack {
+                    Text("X: \(Int(currentPos.x))").font(.caption2.monospacedDigit())
+                    Spacer()
+                    Text("Y: \(Int(currentPos.y))").font(.caption2.monospacedDigit())
+                }.foregroundStyle(.secondary)
                 Slider(
                     value: Binding(
-                        get: { Double(settings.position(for: settings.selectedWidget).y) },
-                        set: { newY in
-                            let old = settings.position(for: settings.selectedWidget)
-                            settings.setPosition(CGPoint(x: old.x, y: newY), for: settings.selectedWidget)
-                        }
+                        get: { Double(settings.position(for: kind).x) },
+                        set: { settings.setPosition(CGPoint(x: $0, y: settings.position(for: kind).y), for: kind) }
                     ),
-                    in: 18...472,
+                    in: 12...180,
                     step: 1
-                )
-                .tint(settings.accent)
+                ).tint(settings.accent)
+                Slider(
+                    value: Binding(
+                        get: { Double(settings.position(for: kind).y) },
+                        set: { settings.setPosition(CGPoint(x: settings.position(for: kind).x, y: $0), for: kind) }
+                    ),
+                    in: 12...478,
+                    step: 1
+                ).tint(settings.accent)
             }
-
-            Toggle("Khóa kéo trên đồng hồ", isOn: $settings.isDragLocked)
-                .font(.caption2)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
 
             HStack(spacing: 6) {
-                Button("Đặt lại mục này") {
-                    settings.resetPosition(for: settings.selectedWidget)
+                Button("Đặt lại mục") {
+                    settings.resetPosition(for: kind)
+                    settings.setScale(1.0, for: kind)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
 
-                Button("Mặc định tất cả") {
+                Button("Đặt lại hết") {
                     settings.resetPositions()
                 }
                 .buttonStyle(.bordered)
@@ -508,51 +899,180 @@ struct WatchFaceStudioPanel: View {
         .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 
+    private var fontManagerTab: some View {
+        let kind = settings.selectedWidget
+        let activeFontKey = settings.fontKey(for: kind)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("CHỌN MỤC ĐỂ ĐỔI FONT").font(.caption2.bold()).foregroundStyle(.secondary)
+            widgetSelectorMenu
+
+            Button {
+                onPickFontFile()
+            } label: {
+                Label("Thêm font từ iPhone (.ttf/.otf)", systemImage: "textformat.alt")
+                    .font(.caption.bold())
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .tint(settings.accent)
+
+            Button("Áp dụng font đang chọn cho tất cả mục") {
+                settings.applyFontToAll(activeFontKey)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.mini)
+            .frame(maxWidth: .infinity)
+
+            Divider()
+
+            Text("DANH SÁCH FONT (\(fontManager.allOptions.count))")
+                .font(.caption2.bold())
+                .foregroundStyle(.secondary)
+
+            ForEach(fontManager.allOptions) { option in
+                HStack(spacing: 6) {
+                    Button {
+                        settings.setFontKey(option.id, for: kind)
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: activeFontKey == option.id ? "checkmark.circle.fill" : "circle")
+                                .font(.caption)
+                                .foregroundStyle(activeFontKey == option.id ? settings.accent : .secondary)
+                            Text(option.displayName)
+                                .font(CustomFontManager.swiftUIFont(for: option.id, size: 12, weight: .medium))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .buttonStyle(.plain)
+
+                    Spacer()
+
+                    if option.isCustom {
+                        Button(role: .destructive) {
+                            fontManager.deleteFont(option)
+                        } label: {
+                            Image(systemName: "trash")
+                                .font(.caption2)
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(.red)
+                    }
+                }
+                .padding(.vertical, 2)
+            }
+        }
+        .padding(10)
+        .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var widgetSelectorMenu: some View {
+        Menu {
+            ForEach(WatchWidgetKind.allCases.filter { settings.isVisible($0) }) { item in
+                Button {
+                    settings.selectedWidget = item
+                } label: {
+                    Label(item.displayName, systemImage: item.systemImage)
+                }
+            }
+        } label: {
+            HStack {
+                Image(systemName: settings.selectedWidget.systemImage)
+                Text(settings.selectedWidget.shortLabel)
+                    .lineLimit(1)
+                Spacer()
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.caption2)
+            }
+            .font(.caption.bold())
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+        }
+    }
+
     private var rightWatchPreviewColumn: some View {
         let selectedPos = settings.position(for: settings.selectedWidget)
         return VStack(spacing: 6) {
-            // Kích thước thật thu nhỏ đúng tỷ lệ Mi Band 9 (192:490 -> 114x291 pt)
-            InteractiveWatchFacePreview(settings: settings)
-                .frame(width: 114, height: 291)
-                .padding(4)
-                .background(
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .fill(Color(white: 0.14))
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 28, style: .continuous)
-                        .stroke(Color.white.opacity(0.22), lineWidth: 1.2)
-                )
-                .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
-
-            VStack(spacing: 2) {
-                Text(settings.selectedWidget.shortLabel)
-                    .font(.caption2.bold())
-                    .foregroundStyle(settings.accent)
-                Text("X:\(Int(selectedPos.x)) Y:\(Int(selectedPos.y))")
-                    .font(.system(size: 9, design: .monospaced))
-                    .foregroundStyle(.secondary)
+            ZStack {
+                if let binFace = settings.importedBinPreview {
+                    Image(uiImage: binFace.previewImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: 114, height: 291)
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                } else {
+                    InteractiveWatchFacePreview(settings: settings)
+                        .frame(width: 114, height: 291)
+                }
             }
+            .padding(4)
+            .background(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .fill(Color(white: 0.14))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 1.2)
+            )
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
 
-            HStack(spacing: 6) {
-                Button {
-                    settings.isDragLocked.toggle()
-                } label: {
-                    Image(systemName: settings.isDragLocked ? "lock.fill" : "hand.draw")
-                        .font(.caption2)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
-                .tint(settings.isDragLocked ? .orange : settings.accent)
+            if let binFace = settings.importedBinPreview {
+                VStack(spacing: 3) {
+                    Text(binFace.title)
+                        .font(.caption2.bold())
+                        .foregroundStyle(settings.accent)
+                        .lineLimit(1)
+                    Text("ID: \(binFace.faceId)")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 4) {
+                        Button("Cài") {
+                            onInstallBinData(binFace.rawData, binFace.fileName)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.mini)
+                        .tint(settings.accent)
 
-                Button {
-                    settings.resetPositions()
-                } label: {
-                    Image(systemName: "arrow.counterclockwise")
-                        .font(.caption2)
+                        Button("Thoát") {
+                            settings.importedBinPreview = nil
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
                 }
-                .buttonStyle(.bordered)
-                .controlSize(.mini)
+            } else {
+                VStack(spacing: 2) {
+                    Text(settings.selectedWidget.shortLabel)
+                        .font(.caption2.bold())
+                        .foregroundStyle(settings.accent)
+                    Text("X:\(Int(selectedPos.x)) Y:\(Int(selectedPos.y))")
+                        .font(.system(size: 9, design: .monospaced))
+                        .foregroundStyle(.secondary)
+                }
+
+                HStack(spacing: 6) {
+                    Button {
+                        settings.isDragLocked.toggle()
+                    } label: {
+                        Image(systemName: settings.isDragLocked ? "lock.fill" : "hand.draw")
+                            .font(.caption2)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .tint(settings.isDragLocked ? .orange : settings.accent)
+
+                    Button {
+                        settings.resetPositions()
+                    } label: {
+                        Image(systemName: "arrow.counterclockwise")
+                            .font(.caption2)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
             }
         }
         .frame(width: 126)
@@ -572,11 +1092,17 @@ struct InteractiveWatchFacePreview: View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let date = timeline.date
             ZStack {
-                // Nền đồng hồ (màu hoặc ảnh từ iPhone)
+                // Nền đồng hồ (màu hoặc ảnh từ iPhone có thu phóng & dịch chuyển)
                 if let bgImage = settings.backgroundImage {
                     Image(uiImage: bgImage)
                         .resizable()
                         .scaledToFill()
+                        .frame(width: screenWidth, height: screenHeight)
+                        .scaleEffect(settings.backgroundScale)
+                        .offset(
+                            x: settings.backgroundOffsetX * scale,
+                            y: settings.backgroundOffsetY * scale
+                        )
                         .frame(width: screenWidth, height: screenHeight)
                         .clipped()
                         .overlay(Color.black.opacity(settings.backgroundDim))
@@ -584,152 +1110,152 @@ struct InteractiveWatchFacePreview: View {
                     settings.backgroundColor
                 }
 
-                // Các thành phần kéo thả được
-                draggableWidget(.bluetooth) {
+                // Các thành phần kéo thả, thu phóng, đổi màu, đổi font
+                draggableWidget(.bluetooth) { color, fKey, wScale in
                     Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(settings.accent)
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * wScale, weight: .semibold))
+                        .foregroundStyle(color)
                 }
 
-                draggableWidget(.battery) {
+                draggableWidget(.battery) { color, fKey, wScale in
                     HStack(spacing: 2) {
                         Image(systemName: "battery.75")
-                            .font(.system(size: 8))
+                            .font(.system(size: 8 * wScale))
                             .foregroundStyle(.green)
                         Text("86%")
-                            .font(.system(size: 8, weight: .semibold, design: .rounded))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * wScale, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.weekday) {
+                draggableWidget(.weekday) { color, fKey, wScale in
                     Text(date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "en_US"))).uppercased())
-                        .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                         .tracking(1.4)
-                        .foregroundStyle(settings.accent)
+                        .foregroundStyle(color)
                 }
 
-                draggableWidget(.hour) {
+                draggableWidget(.hour) { color, fKey, wScale in
                     Text(date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted))))
-                        .font(.system(size: 32 * settings.timeScale, weight: .light, design: .rounded))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 32 * settings.timeScale * wScale, weight: .light))
                         .monospacedDigit()
-                        .foregroundStyle(.white)
+                        .foregroundStyle(color)
                 }
 
-                draggableWidget(.ampm) {
+                draggableWidget(.ampm) { color, fKey, wScale in
                     let hour = Calendar.current.component(.hour, from: date)
                     Text(hour < 12 ? "AM" : "PM")
-                        .font(.system(size: 7.5, weight: .bold, design: .rounded))
-                        .foregroundStyle(settings.accent)
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 7.5 * wScale, weight: .bold))
+                        .foregroundStyle(color)
                 }
 
-                draggableWidget(.minute) {
+                draggableWidget(.minute) { color, fKey, wScale in
                     Text(date.formatted(.dateTime.minute(.twoDigits)))
-                        .font(.system(size: 32 * settings.timeScale, weight: .light, design: .rounded))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 32 * settings.timeScale * wScale, weight: .light))
                         .monospacedDigit()
-                        .foregroundStyle(settings.showSeconds ? .white : settings.accent)
+                        .foregroundStyle(color)
                 }
 
-                draggableWidget(.seconds) {
+                draggableWidget(.seconds) { color, fKey, wScale in
                     Text(date.formatted(.dateTime.second(.twoDigits)))
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 12 * wScale, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(settings.accent)
+                        .foregroundStyle(color)
                 }
 
-                draggableWidget(.date) {
+                draggableWidget(.date) { color, fKey, wScale in
                     Text(date.formatted(.dateTime.day(.twoDigits).month(.twoDigits)))
-                        .font(.system(size: 9.5, weight: .medium, design: .rounded))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 9.5 * wScale, weight: .medium))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.88))
+                        .foregroundStyle(color)
                 }
 
-                draggableWidget(.lunarDate) {
+                draggableWidget(.lunarDate) { color, fKey, wScale in
                     Text(VietnameseLunarCalendar.shortString(for: date))
-                        .font(.system(size: 8.5, weight: .semibold, design: .rounded))
-                        .foregroundStyle(settings.accent.opacity(0.95))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                        .foregroundStyle(color)
                 }
 
-                draggableWidget(.steps) {
+                draggableWidget(.steps) { color, fKey, wScale in
                     HStack(spacing: 2) {
                         Image(systemName: "figure.walk")
-                            .font(.system(size: 7.5))
+                            .font(.system(size: 7.5 * wScale))
                             .foregroundStyle(settings.accent)
                         Text("6842")
-                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.heartRate) {
+                draggableWidget(.heartRate) { color, fKey, wScale in
                     HStack(spacing: 2) {
                         Image(systemName: "heart.fill")
-                            .font(.system(size: 7.5))
+                            .font(.system(size: 7.5 * wScale))
                             .foregroundStyle(.red)
                         Text("74")
-                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.calories) {
+                draggableWidget(.calories) { color, fKey, wScale in
                     HStack(spacing: 2) {
                         Image(systemName: "flame.fill")
-                            .font(.system(size: 7.5))
+                            .font(.system(size: 7.5 * wScale))
                             .foregroundStyle(.orange)
                         Text("248")
-                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.distance) {
+                draggableWidget(.distance) { color, fKey, wScale in
                     HStack(spacing: 2) {
                         Image(systemName: "location.north.line")
-                            .font(.system(size: 7.5))
+                            .font(.system(size: 7.5 * wScale))
                             .foregroundStyle(.cyan)
                         Text("4.6km")
-                            .font(.system(size: 8, weight: .semibold, design: .rounded))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * wScale, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.standing) {
+                draggableWidget(.standing) { color, fKey, wScale in
                     HStack(spacing: 2) {
                         Image(systemName: "figure.stand")
-                            .font(.system(size: 7.5))
+                            .font(.system(size: 7.5 * wScale))
                             .foregroundStyle(.yellow)
                         Text("8/12")
-                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.weather) {
+                draggableWidget(.weather) { color, fKey, wScale in
                     HStack(spacing: 2) {
                         Image(systemName: "cloud.sun.fill")
-                            .font(.system(size: 7.5))
+                            .font(.system(size: 7.5 * wScale))
                             .foregroundStyle(.yellow)
                         Text("28°")
-                            .font(.system(size: 8.5, weight: .semibold, design: .rounded))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
-                            .foregroundStyle(.white)
+                            .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.brandBadge) {
+                draggableWidget(.brandBadge) { color, fKey, wScale in
                     HStack(spacing: 3) {
-                        Circle().fill(settings.accent).frame(width: 3.5, height: 3.5)
+                        Circle().fill(settings.accent).frame(width: 3.5 * wScale, height: 3.5 * wScale)
                         Text("MI BAND 9")
-                            .font(.system(size: 5.5, weight: .semibold, design: .rounded))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 5.5 * wScale, weight: .semibold))
                             .tracking(1.2)
-                            .foregroundStyle(.white.opacity(0.6))
+                            .foregroundStyle(color)
                     }
                 }
             }
@@ -739,11 +1265,18 @@ struct InteractiveWatchFacePreview: View {
     }
 
     @ViewBuilder
-    private func draggableWidget<Content: View>(_ kind: WatchWidgetKind, @ViewBuilder content: () -> Content) -> some View {
+    private func draggableWidget<Content: View>(
+        _ kind: WatchWidgetKind,
+        @ViewBuilder content: (Color, String, CGFloat) -> Content
+    ) -> some View {
         if settings.isVisible(kind) {
             let pos = settings.position(for: kind)
             let isSelected = settings.selectedWidget == kind
-            content()
+            let color = settings.resolvedColor(for: kind)
+            let fKey = settings.fontKey(for: kind)
+            let wScale = CGFloat(settings.scale(for: kind))
+
+            content(color, fKey, wScale)
                 .padding(.horizontal, 3)
                 .padding(.vertical, 1.5)
                 .overlay(
