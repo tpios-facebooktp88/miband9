@@ -112,7 +112,7 @@ enum VietnameseLunarCalendar {
     }()
 
     static func shortString(for date: Date = Date()) -> String {
-        let comps = calendar.dateComponents([.day, .month, .isLeapMonth], from: date)
+        let comps = calendar.dateComponents([.day, .month], from: date)
         let day = comps.day ?? 1
         let month = comps.month ?? 1
         let leap = (comps.isLeapMonth ?? false) ? "*" : ""
@@ -120,7 +120,7 @@ enum VietnameseLunarCalendar {
     }
 
     static func detailString(for date: Date = Date()) -> String {
-        let comps = calendar.dateComponents([.day, .month, .isLeapMonth], from: date)
+        let comps = calendar.dateComponents([.day, .month], from: date)
         let day = comps.day ?? 1
         let month = comps.month ?? 1
         let leap = (comps.isLeapMonth ?? false) ? " nhuận" : ""
