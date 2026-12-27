@@ -4,21 +4,29 @@
  objects = {
   A10000000000000000000001 = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastUpgradeCheck = 1600;}; buildConfigurationList = A10000000000000000000010; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; mainGroup = A10000000000000000000002; productRefGroup = A10000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (A10000000000000000000005,);};
   A10000000000000000000002 = {isa = PBXGroup; children = (A10000000000000000000003,A10000000000000000000004,); sourceTree = "<group>";};
-  A10000000000000000000003 = {isa = PBXGroup; children = (A10000000000000000000006,); path = MiBand9Studio; sourceTree = "<group>";};
+  A10000000000000000000003 = {isa = PBXGroup; children = (A10000000000000000000006,A10000000000000000000020,A10000000000000000000021,A10000000000000000000022,A10000000000000000000023,); path = MiBand9Studio; sourceTree = "<group>";};
   A10000000000000000000004 = {isa = PBXGroup; children = (A10000000000000000000007,); name = Products; sourceTree = "<group>";};
   A10000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = A10000000000000000000011; buildPhases = (A10000000000000000000012,A10000000000000000000013,A10000000000000000000014,); buildRules = (); dependencies = (); name = MiBand9Studio; productName = MiBand9Studio; productReference = A10000000000000000000007; productType = "com.apple.product-type.application";};
   A10000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiBand9StudioApp.swift; sourceTree = "<group>";};
+  A10000000000000000000020 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MiBandCrypto.swift; sourceTree = "<group>";};
+  A10000000000000000000021 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaomiProto.swift; sourceTree = "<group>";};
+  A10000000000000000000022 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = XiaomiBandSession.swift; sourceTree = "<group>";};
+  A10000000000000000000023 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Band9FaceCompiler.swift; sourceTree = "<group>";};
   A10000000000000000000007 = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MiBand9Studio.app; sourceTree = BUILT_PRODUCTS_DIR;};
   A10000000000000000000008 = {isa = PBXBuildFile; fileRef = A10000000000000000000006;};
-  A10000000000000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000008,); runOnlyForDeploymentPostprocessing = 0;};
+  A10000000000000000000030 = {isa = PBXBuildFile; fileRef = A10000000000000000000020;};
+  A10000000000000000000031 = {isa = PBXBuildFile; fileRef = A10000000000000000000021;};
+  A10000000000000000000032 = {isa = PBXBuildFile; fileRef = A10000000000000000000022;};
+  A10000000000000000000033 = {isa = PBXBuildFile; fileRef = A10000000000000000000023;};
+  A10000000000000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (A10000000000000000000008,A10000000000000000000030,A10000000000000000000031,A10000000000000000000032,A10000000000000000000033,); runOnlyForDeploymentPostprocessing = 0;};
   A10000000000000000000013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
   A10000000000000000000014 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0;};
   A10000000000000000000010 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000015,A10000000000000000000016,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
   A10000000000000000000011 = {isa = XCConfigurationList; buildConfigurations = (A10000000000000000000017,A10000000000000000000018,); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release;};
   A10000000000000000000015 = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 16.3; SDKROOT = iphoneos; SWIFT_VERSION = 5.0;}; name = Debug;};
   A10000000000000000000016 = {isa = XCBuildConfiguration; buildSettings = {IPHONEOS_DEPLOYMENT_TARGET = 16.3; SDKROOT = iphoneos; SWIFT_VERSION = 5.0;}; name = Release;};
-  A10000000000000000000017 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "MiBand 9 Studio"; PRODUCT_BUNDLE_IDENTIFIER = com.tpios.miband9studio; PRODUCT_NAME = "$(TARGET_NAME)"; MARKETING_VERSION = 0.2.5; CURRENT_PROJECT_VERSION = 7; INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "MiBand 9 Studio sử dụng Bluetooth để tìm và kết nối với vòng tay Xiaomi Smart Band 9."; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTS_MACCATALYST = NO;}; name = Debug;};
-  A10000000000000000000018 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "MiBand 9 Studio"; PRODUCT_BUNDLE_IDENTIFIER = com.tpios.miband9studio; PRODUCT_NAME = "$(TARGET_NAME)"; MARKETING_VERSION = 0.2.5; CURRENT_PROJECT_VERSION = 7; INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "MiBand 9 Studio sử dụng Bluetooth để tìm và kết nối với vòng tay Xiaomi Smart Band 9."; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTS_MACCATALYST = NO;}; name = Release;};
+  A10000000000000000000017 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "MiBand 9 Studio"; PRODUCT_BUNDLE_IDENTIFIER = com.tpios.miband9studio; PRODUCT_NAME = "$(TARGET_NAME)"; MARKETING_VERSION = 0.3.0; CURRENT_PROJECT_VERSION = 8; INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "MiBand 9 Studio sử dụng Bluetooth để tìm và kết nối với vòng tay Xiaomi Smart Band 9."; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTS_MACCATALYST = NO;}; name = Debug;};
+  A10000000000000000000018 = {isa = XCBuildConfiguration; buildSettings = {GENERATE_INFOPLIST_FILE = YES; INFOPLIST_KEY_CFBundleDisplayName = "MiBand 9 Studio"; PRODUCT_BUNDLE_IDENTIFIER = com.tpios.miband9studio; PRODUCT_NAME = "$(TARGET_NAME)"; MARKETING_VERSION = 0.3.0; CURRENT_PROJECT_VERSION = 8; INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription = "MiBand 9 Studio sử dụng Bluetooth để tìm và kết nối với vòng tay Xiaomi Smart Band 9."; TARGETED_DEVICE_FAMILY = "1,2"; SUPPORTS_MACCATALYST = NO;}; name = Release;};
  };
  rootObject = A10000000000000000000001;
 }
