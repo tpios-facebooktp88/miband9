@@ -484,26 +484,60 @@ struct WatchFaceStudioPanel: View {
     @State private var activeTab = 0
     @State private var nudgeStep: CGFloat = 2
 
+    private let tabs: [(id: Int, title: String, icon: String)] = [
+        (0, "Nền", "photo"),
+        (1, "Mục", "checklist"),
+        (2, "Vị trí", "arrow.up.and.down.and.arrow.left.and.right"),
+        (3, "Font", "textformat")
+    ]
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: 8) {
                 Label("THIẾT KẾ MẶT ĐỒNG HỒ", systemImage: "paintbrush.pointed")
                     .font(.caption.bold())
-                    .tracking(1)
+                    .tracking(0.8)
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button {
                     onPickBinPreview()
                 } label: {
                     Label("Mở .bin/.face", systemImage: "doc.viewfinder")
-                        .font(.caption2.bold())
+                        .font(.caption.bold())
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
                 }
                 .buttonStyle(.bordered)
-                .controlSize(.mini)
+                .tint(settings.accent)
+                .contentShape(Rectangle())
+            }
+
+            // Thanh 4 tab rộng toàn chiều ngang, dễ bấm trên iPhone
+            HStack(spacing: 6) {
+                ForEach(tabs, id: \.id) { tab in
+                    Button {
+                        activeTab = tab.id
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: tab.icon)
+                                .font(.caption2)
+                            Text(tab.title)
+                                .font(.caption.bold())
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 34)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(activeTab == tab.id ? settings.accent : Color(uiColor: .tertiarySystemBackground))
+                        )
+                        .foregroundStyle(activeTab == tab.id ? Color.black : Color.primary)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
             }
 
             HStack(alignment: .top, spacing: 12) {
-                // BÊN TRÁI: Chức năng thiết kế mặt đồng hồ
+                // BÊN TRÁI: Chức năng thiết kế (không lồng ScrollView để cuộn & gạt mượt)
                 leftDesignerColumn
                     .frame(maxWidth: .infinity, alignment: .topLeading)
 
@@ -528,33 +562,17 @@ struct WatchFaceStudioPanel: View {
         }
     }
 
+    @ViewBuilder
     private var leftDesignerColumn: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Picker("Tab", selection: $activeTab) {
-                Text("Nền").tag(0)
-                Text("Mục").tag(1)
-                Text("Vị trí").tag(2)
-                Text("Font").tag(3)
-            }
-            .pickerStyle(.segmented)
-            .controlSize(.small)
-
-            ScrollView(.vertical, showsIndicators: true) {
-                VStack(alignment: .leading, spacing: 10) {
-                    switch activeTab {
-                    case 0:
-                        backgroundAndStyleTab
-                    case 1:
-                        watchFunctionsTab
-                    case 2:
-                        positionAndScaleTab
-                    default:
-                        fontManagerTab
-                    }
-                }
-                .padding(.trailing, 2)
-            }
-            .frame(height: 328)
+        switch activeTab {
+        case 0:
+            backgroundAndStyleTab
+        case 1:
+            watchFunctionsTab
+        case 2:
+            positionAndScaleTab
+        default:
+            fontManagerTab
         }
     }
 
@@ -658,8 +676,7 @@ struct WatchFaceStudioPanel: View {
 
             Toggle("Nhãn MI BAND 9", isOn: $settings.showBrandBadge)
                 .font(.caption)
-                .toggleStyle(.switch)
-                .controlSize(.mini)
+                .tint(settings.accent)
         }
         .padding(10)
         .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
@@ -669,8 +686,8 @@ struct WatchFaceStudioPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             Group {
                 Text("THỜI GIAN & LỊCH").font(.caption2.bold()).foregroundStyle(.secondary)
-                widgetToggleRow("Giờ", kind: .hour, isOn: .constant(true), lockToggle: true)
-                widgetToggleRow("Phút", kind: .minute, isOn: .constant(true), lockToggle: true)
+                widgetAlwaysOnRow("Giờ", kind: .hour)
+                widgetAlwaysOnRow("Phút", kind: .minute)
                 widgetToggleRow("Giây", kind: .seconds, isOn: $settings.showSeconds)
                 widgetToggleRow("AM / PM", kind: .ampm, isOn: $settings.showAMPM)
                 widgetToggleRow("Thứ", kind: .weekday, isOn: $settings.showWeekday)
@@ -702,40 +719,46 @@ struct WatchFaceStudioPanel: View {
         .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private func widgetToggleRow(_ title: String, kind: WatchWidgetKind, isOn: Binding<Bool>, lockToggle: Bool = false) -> some View {
-        HStack(spacing: 6) {
-            Button {
-                settings.selectedWidget = kind
-            } label: {
-                HStack(spacing: 5) {
-                    Image(systemName: kind.systemImage)
-                        .font(.caption2)
-                        .foregroundStyle(settings.selectedWidget == kind ? settings.accent : .secondary)
-                        .frame(width: 14)
-                    Text(title)
-                        .font(.caption)
-                        .foregroundStyle(settings.selectedWidget == kind ? settings.accent : .primary)
-                        .lineLimit(1)
-                }
-            }
-            .buttonStyle(.plain)
-
-            Spacer(minLength: 4)
-
-            if !lockToggle {
-                Toggle("", isOn: isOn)
-                    .labelsHidden()
-                    .controlSize(.mini)
-                    .tint(settings.accent)
-                    .onChange(of: isOn.wrappedValue) { enabled in
-                        if enabled {
-                            settings.selectedWidget = kind
-                        }
-                    }
-            } else {
+    private func widgetAlwaysOnRow(_ title: String, kind: WatchWidgetKind) -> some View {
+        Button {
+            settings.selectedWidget = kind
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: kind.systemImage)
+                    .font(.caption2)
+                    .foregroundStyle(settings.selectedWidget == kind ? settings.accent : .secondary)
+                    .frame(width: 16)
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(settings.selectedWidget == kind ? settings.accent : .primary)
+                Spacer()
                 Text("Luôn bật")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func widgetToggleRow(_ title: String, kind: WatchWidgetKind, isOn: Binding<Bool>) -> some View {
+        Toggle(isOn: isOn) {
+            HStack(spacing: 6) {
+                Image(systemName: kind.systemImage)
+                    .font(.caption2)
+                    .foregroundStyle(settings.selectedWidget == kind ? settings.accent : .secondary)
+                    .frame(width: 16)
+                Text(title)
+                    .font(.caption)
+                    .foregroundStyle(.primary)
+                    .lineLimit(1)
+            }
+        }
+        .tint(settings.accent)
+        .onChange(of: isOn.wrappedValue) { enabled in
+            if enabled {
+                settings.selectedWidget = kind
             }
         }
     }
@@ -753,7 +776,7 @@ struct WatchFaceStudioPanel: View {
             // D-pad mũi tên Lên / Xuống / Trái / Phải
             VStack(spacing: 6) {
                 HStack {
-                    Text("Di chuyển từng bước").font(.caption2.bold()).foregroundStyle(.secondary)
+                    Text("Di chuyển").font(.caption2.bold()).foregroundStyle(.secondary)
                     Spacer()
                     Picker("Bước", selection: $nudgeStep) {
                         Text("1px").tag(CGFloat(1))
@@ -761,7 +784,7 @@ struct WatchFaceStudioPanel: View {
                         Text("5px").tag(CGFloat(5))
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 112)
+                    .frame(width: 108)
                     .controlSize(.mini)
                 }
 
@@ -770,44 +793,44 @@ struct WatchFaceStudioPanel: View {
                         settings.nudge(kind, dx: 0, dy: -nudgeStep)
                     } label: {
                         Image(systemName: "arrow.up")
-                            .frame(width: 38, height: 26)
+                            .frame(width: 42, height: 28)
                     }
                     .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .controlSize(.small)
 
-                    HStack(spacing: 12) {
+                    HStack(spacing: 10) {
                         Button {
                             settings.nudge(kind, dx: -nudgeStep, dy: 0)
                         } label: {
                             Image(systemName: "arrow.left")
-                                .frame(width: 38, height: 26)
+                                .frame(width: 42, height: 28)
                         }
                         .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        .controlSize(.small)
 
-                        Text("\(Int(currentPos.x)), \(Int(currentPos.y))")
+                        Text("\(Int(currentPos.x)),\(Int(currentPos.y))")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
-                            .frame(minWidth: 46)
+                            .frame(minWidth: 42)
 
                         Button {
                             settings.nudge(kind, dx: nudgeStep, dy: 0)
                         } label: {
                             Image(systemName: "arrow.right")
-                                .frame(width: 38, height: 26)
+                                .frame(width: 42, height: 28)
                         }
                         .buttonStyle(.bordered)
-                        .controlSize(.mini)
+                        .controlSize(.small)
                     }
 
                     Button {
                         settings.nudge(kind, dx: 0, dy: nudgeStep)
                     } label: {
                         Image(systemName: "arrow.down")
-                            .frame(width: 38, height: 26)
+                            .frame(width: 42, height: 28)
                     }
                     .buttonStyle(.bordered)
-                    .controlSize(.mini)
+                    .controlSize(.small)
                 }
                 .frame(maxWidth: .infinity)
             }
@@ -817,7 +840,7 @@ struct WatchFaceStudioPanel: View {
             // Thu phóng từng chức năng
             VStack(alignment: .leading, spacing: 4) {
                 HStack {
-                    Text("Thu phóng mục này").font(.caption2)
+                    Text("Thu phóng mục").font(.caption2)
                     Spacer()
                     Text("\(Int(currentScale * 100))%")
                         .font(.caption2.monospacedDigit())
@@ -837,7 +860,7 @@ struct WatchFaceStudioPanel: View {
             // Đổi màu từng chức năng
             HStack {
                 ColorPicker(
-                    "Màu mục này",
+                    "Màu mục",
                     selection: Binding(
                         get: { settings.resolvedColor(for: kind) },
                         set: { settings.setColor($0, for: kind) }
@@ -853,31 +876,6 @@ struct WatchFaceStudioPanel: View {
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
                 }
-            }
-
-            // Tinh chỉnh X / Y bằng thanh trượt
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text("X: \(Int(currentPos.x))").font(.caption2.monospacedDigit())
-                    Spacer()
-                    Text("Y: \(Int(currentPos.y))").font(.caption2.monospacedDigit())
-                }.foregroundStyle(.secondary)
-                Slider(
-                    value: Binding(
-                        get: { Double(settings.position(for: kind).x) },
-                        set: { settings.setPosition(CGPoint(x: $0, y: settings.position(for: kind).y), for: kind) }
-                    ),
-                    in: 12...180,
-                    step: 1
-                ).tint(settings.accent)
-                Slider(
-                    value: Binding(
-                        get: { Double(settings.position(for: kind).y) },
-                        set: { settings.setPosition(CGPoint(x: settings.position(for: kind).x, y: $0), for: kind) }
-                    ),
-                    in: 12...478,
-                    step: 1
-                ).tint(settings.accent)
             }
 
             HStack(spacing: 6) {
@@ -910,7 +908,7 @@ struct WatchFaceStudioPanel: View {
             Button {
                 onPickFontFile()
             } label: {
-                Label("Thêm font từ iPhone (.ttf/.otf)", systemImage: "textformat.alt")
+                Label("Thêm font (.ttf / .otf)", systemImage: "textformat.alt")
                     .font(.caption.bold())
                     .frame(maxWidth: .infinity)
             }
@@ -918,7 +916,7 @@ struct WatchFaceStudioPanel: View {
             .controlSize(.small)
             .tint(settings.accent)
 
-            Button("Áp dụng font đang chọn cho tất cả mục") {
+            Button("Áp dụng cho tất cả mục") {
                 settings.applyFontToAll(activeFontKey)
             }
             .buttonStyle(.bordered)
@@ -944,11 +942,12 @@ struct WatchFaceStudioPanel: View {
                                 .font(CustomFontManager.swiftUIFont(for: option.id, size: 12, weight: .medium))
                                 .foregroundStyle(.primary)
                                 .lineLimit(1)
+                            Spacer(minLength: 0)
                         }
+                        .padding(.vertical, 4)
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-
-                    Spacer()
 
                     if option.isCustom {
                         Button(role: .destructive) {
@@ -956,12 +955,12 @@ struct WatchFaceStudioPanel: View {
                         } label: {
                             Image(systemName: "trash")
                                 .font(.caption2)
+                                .padding(4)
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(.red)
                     }
                 }
-                .padding(.vertical, 2)
             }
         }
         .padding(10)
@@ -990,6 +989,7 @@ struct WatchFaceStudioPanel: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 8))
+            .contentShape(Rectangle())
         }
     }
 

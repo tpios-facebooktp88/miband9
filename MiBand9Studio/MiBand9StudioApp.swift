@@ -354,12 +354,12 @@ struct StudioView: View {
     @AppStorage("face_title") private var faceTitle = "MiBand9 Studio"
     @AppStorage("face_id") private var faceId = Band9FaceCompiler.generateRandomFaceId()
 
-    enum ActivePicker: Identifiable {
+    enum ActivePicker: String, Identifiable {
         case faceFile
         case manifestFiles
         case fontFile
         case binPreview
-        var id: Int { hashValue }
+        var id: String { rawValue }
     }
 
     @State private var alertMessage: String?
@@ -443,7 +443,7 @@ struct StudioView: View {
                         activePicker = nil
                     }
                 case .fontFile:
-                    DocumentPickerView(contentTypes: [.font, .item], allowsMultipleSelection: true) { urls in
+                    DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: true) { urls in
                         activePicker = nil
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                             handleImportedFonts(urls)
