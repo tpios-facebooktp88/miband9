@@ -537,12 +537,14 @@ struct WatchFaceStudioPanel: View {
             }
 
             HStack(alignment: .top, spacing: 12) {
-                // BÊN TRÁI: Chức năng thiết kế (không lồng ScrollView để cuộn & gạt mượt)
+                // BÊN TRÁI: Chức năng thiết kế (zIndex cao hơn để không bao giờ bị cột phải che chạm)
                 leftDesignerColumn
                     .frame(maxWidth: .infinity, alignment: .topLeading)
+                    .zIndex(2)
 
                 // BÊN PHẢI: Đồng hồ Mi Band 9 xem trước thu nhỏ đúng tỷ lệ + kéo thả vị trí
                 rightWatchPreviewColumn
+                    .zIndex(1)
             }
         }
         .padding(14)
@@ -1076,6 +1078,8 @@ struct WatchFaceStudioPanel: View {
             }
         }
         .frame(width: 126)
+        .clipped()
+        .contentShape(Rectangle())
     }
 }
 
@@ -1105,6 +1109,7 @@ struct InteractiveWatchFacePreview: View {
                         )
                         .frame(width: screenWidth, height: screenHeight)
                         .clipped()
+                        .contentShape(Rectangle())
                         .overlay(Color.black.opacity(settings.backgroundDim))
                 } else {
                     settings.backgroundColor
@@ -1130,9 +1135,11 @@ struct InteractiveWatchFacePreview: View {
                 }
 
                 draggableWidget(.weekday) { color, fKey, wScale in
-                    Text(date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "en_US"))).uppercased())
+                    let wdIndex = Calendar.current.component(.weekday, from: date) // 1 = CN, 2 = Thứ 2...
+                    let vnWeekdays = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"]
+                    let wdText = vnWeekdays[(wdIndex - 1) % 7]
+                    Text(wdText)
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
-                        .tracking(1.4)
                         .foregroundStyle(color)
                 }
 

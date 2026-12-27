@@ -103,8 +103,8 @@ struct Band9FaceCompiler {
         // 2. Weekday (Index_Src 0x2012)
         if config.showWeekday {
             let s = config.scale(for: .weekday)
-            let weekdayNames = ["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"]
-            let wdW = max(36, Int((72 * s).rounded()))
+            let weekdayNames = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"]
+            let wdW = max(44, Int((84 * s).rounded()))
             let wdH = max(14, Int((22 * s).rounded()))
             let wdColor = config.color(for: .weekday, fallback: config.accent)
             let wdFont = config.fontKey(for: .weekday)
@@ -818,7 +818,7 @@ struct Band9FaceCompiler {
             if config.showWeekday {
                 let s = config.scale(for: .weekday)
                 drawCentered(
-                    "SUN",
+                    "Chủ nhật",
                     at: config.center(for: .weekday),
                     font: CustomFontManager.uiFont(for: config.fontKey(for: .weekday), size: 13 * s, weight: .semibold),
                     color: config.color(for: .weekday, fallback: config.accent)
