@@ -64,3 +64,26 @@ References:
 ## Current decision
 
 No install code has been added. The current app's GATT discovery is useful groundwork, but authentication, the correct transport for this exact firmware, and end-to-end transfer have not been proven. Do not display “Installed” or “Communication verified for watch-face installation” until the watch returns the relevant protocol response.
+
+
+## Real-device GATT evidence and current limitation (2026-12-27)
+
+A user-provided screenshot from MiBand 9 Studio on a real iPhone records the peripheral name Xiaomi Smart Band 9 7E65, CoreBluetooth BLE connection callback, 6 discovered services, 10 characteristics, and a successful read of characteristic 0050 returning 02 00 61. The screenshot lists services FE95, FDAB, 3802, CC353442-BE58-4EA2-876E-11D8D6976366, 180A, and 180F. It also lists 005E and 005F with Write Without Response and Notify properties.
+
+**Important evidence boundary:** the screenshot's old UI printed all service UUIDs first and then all characteristics without a parent-service label. It therefore does not prove which service owns 0050, 005E, or 005F. The app source already receives the owning CBService in didDiscoverCharacteristicsFor service, so version 0.2.4/build 6 adds the parent service UUID to each characteristic row and to the successful-read record. This is a read-only observability improvement; it does not write, subscribe, pair, authenticate, or transfer data.
+
+The next real-device capture must show the parent service for 005E and 005F. Until then, the BLE V2 transport path is **not confirmed for this exact band/firmware**.
+
+## Updated protocol findings (2026-12-27)
+
+- Gadgetbridge's current Xiaomi device documentation lists Mi Band 9 as requiring a vendor-app pairing token/auth key. Its Xiaomi protobuf documentation describes authentication/encryption as supported protocol features and warns that some Xiaomi devices may use BLE or Bluetooth Classic depending on firmware. Direct communication without Mi Fitness active may still require a previously provisioned Xiaomi auth key; the key cannot be assumed to be generated locally.
+- Public Band 9 BLE V2 research associates service FE95 with notify 005E and write 005F, but this repository's screenshot does not yet establish the parent-service mapping. Treat this as a candidate route only.
+- The Band 9 .face research documents the 168-byte header, 88-byte face descriptors, resource indexes, image/widget payloads, and RLE RGB565+alpha encoding. The public packer reports a byte-identical rebuild of a sample package. This supports a narrowly scoped compiler, but does not prove installation through this iPhone app or acceptance by every firmware.
+- A separate public protocol reference documents watch-face preparation, DataUpload, checksums/chunking, and face-selection commands. Those command details must be ported as a complete framed protocol with responses and ACK handling; no raw BLE writes should be attempted until authentication and exact transport are confirmed.
+
+References:
+- https://gadgetbridge.org/gadgets/wearables/xiaomi/
+- https://gadgetbridge.org/basics/topics/xiaomi-protobuf/
+- https://github.com/ptrinh/miband-hack/blob/main/docs/protocol.md
+- https://github.com/brigealong/miband9-face-packer/blob/main/docs/FORMAT.zh-CN.md
+- https://github.com/Vadim170/miband9-minimal-analog
