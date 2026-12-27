@@ -384,7 +384,7 @@ struct StudioView: View {
                     }
                     .padding(18).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
 
-                    Text("MiBand 9 Studio · v0.2.4 (6)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("MiBand 9 Studio · v0.2.5 (7)").font(.caption2).foregroundStyle(.tertiary)
                 }.padding()
             }
             .navigationBarTitleDisplayMode(.inline)
