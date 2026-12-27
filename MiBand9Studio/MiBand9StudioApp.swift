@@ -435,7 +435,7 @@ struct StudioView: View {
                         onImportFace: { activePicker = .faceFile }
                     )
 
-                    Text("MiBand 9 Studio · v0.3.3 (11)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("MiBand 9 Studio · v0.3.4 (12)").font(.caption2).foregroundStyle(.tertiary)
                 }.padding()
             }
             .navigationBarTitleDisplayMode(.inline)

@@ -37,17 +37,17 @@ enum MiFitnessManifestParser {
         var hasDb = false
         var dataFiles: [String: URL] = [:]
 
-        func copyIfManifestRelated(_ url: URL) {
+        func copyIfManifestRelated(_ url: URL) throws {
             let name = url.lastPathComponent
             if name == "manifest.sqlite" {
                 let dst = tempDir.appendingPathComponent("manifest.sqlite")
                 try? fm.removeItem(at: dst)
-                try? fm.copyItem(at: url, to: dst)
+                try fm.copyItem(at: url, to: dst)
                 hasDb = true
             } else if name == "manifest.sqlite-wal" {
                 let dst = tempDir.appendingPathComponent("manifest.sqlite-wal")
                 try? fm.removeItem(at: dst)
-                try? fm.copyItem(at: url, to: dst)
+                try fm.copyItem(at: url, to: dst)
             } else if name == "manifest.sqlite-shm" {
                 let dst = tempDir.appendingPathComponent("manifest.sqlite-shm")
                 try? fm.removeItem(at: dst)
@@ -63,19 +63,18 @@ enum MiFitnessManifestParser {
             if fm.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
                 if let enumerator = fm.enumerator(at: url, includingPropertiesForKeys: nil) {
                     for case let fileURL as URL in enumerator {
-                        copyIfManifestRelated(fileURL)
+                        try? copyIfManifestRelated(fileURL)
                         if fileURL.pathComponents.contains("data") {
                             dataFiles[fileURL.lastPathComponent] = fileURL
                         }
                     }
                 }
             } else {
-                copyIfManifestRelated(url)
-                // Also try sibling -wal in the same directory if user only picked manifest.sqlite
+                try copyIfManifestRelated(url)
                 let parent = url.deletingLastPathComponent()
                 let siblingWal = parent.appendingPathComponent("manifest.sqlite-wal")
                 if url.lastPathComponent == "manifest.sqlite", fm.fileExists(atPath: siblingWal.path) {
-                    copyIfManifestRelated(siblingWal)
+                    try? copyIfManifestRelated(siblingWal)
                 }
             }
         }
@@ -86,7 +85,8 @@ enum MiFitnessManifestParser {
 
         let dbPath = tempDir.appendingPathComponent("manifest.sqlite").path
         var db: OpaquePointer?
-        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
+        // Open temp copy as READWRITE so SQLite can create -shm and replay -wal frames.
+        guard sqlite3_open_v2(dbPath, &db, SQLITE_OPEN_READWRITE, nil) == SQLITE_OK, let db else {
             let err = db.flatMap { String(cString: sqlite3_errmsg($0)) } ?? "unknown"
             if let db { sqlite3_close(db) }
             throw MiFitnessParserError.sqliteOpenFailed(err)
