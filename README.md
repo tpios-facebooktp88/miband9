@@ -9,7 +9,7 @@ iOS prototype for designing and previewing Xiaomi Smart Band 9 watch faces.
 - Basic controls: show or hide seconds/date, adjust time size and accent color.
 - BLE scan of nearby peripherals without a guessed service filter; only devices with a non-empty advertised/peripheral name appear in the list. Unnamed advertisements are hidden, but scanning continues so a later name can still be detected.
 - Device selection and disconnection using CoreBluetooth.
-- Connection evidence is separated into BLE Connected, GATT Ready and Communication Verified.
+- Connection evidence is separated into BLE Connected, GATT Ready and Communication Verified. Each characteristic row includes its exact parent service UUID, so service/characteristic relationships can be checked from the device rather than inferred from a flat list.
 - After GATT discovery, the app performs at most one read-only probe against the first characteristic advertising the Read property. It never writes data or enables notifications. Communication Verified is shown only after a successful read callback returns a payload.
 - BLE discovery is not Xiaomi authentication. Watch-face transfer/export remains disabled until the real package format and authorization/transfer protocol are verified.
 
@@ -55,4 +55,4 @@ References:
 - https://gist.github.com/basenc/c0356f47c851f821f437375de45cfa70/a25d9cadd2e7fa1a00a70636d3d8d63a0faa6b85
 - https://www.mibandnotify.com/tutorial/mi-band-9/watchfaces/install-watchface--2205.html
 
-Current app version: 0.2.3, build 5.
+Current app version: 0.2.4, build 6.
