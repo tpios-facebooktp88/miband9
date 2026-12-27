@@ -599,6 +599,9 @@ struct BluetoothConnectionPanel: View {
     @State private var showGatt = false
     @State private var showLogs = false
     @State private var isAuthenticating = false
+    @State private var showManifestImporter = false
+    @State private var extractedKeys: [ExtractedBandKey] = []
+    @State private var showKeyPicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -638,7 +641,19 @@ struct BluetoothConnectionPanel: View {
                     .font(.subheadline.bold()).foregroundStyle(.green)
 
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("XÁC THỰC XIAOMI (AUTH KEY)").font(.caption2.bold()).foregroundStyle(.secondary)
+                    HStack {
+                        Text("XÁC THỰC XIAOMI (AUTH KEY)").font(.caption2.bold()).foregroundStyle(.secondary)
+                        Spacer()
+                        Button {
+                            showManifestImporter = true
+                        } label: {
+                            Label("Chọn manifest.sqlite", systemImage: "doc.text.magnifyingglass")
+                                .font(.caption2.bold())
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.mini)
+                    }
+
                     SecureField("Auth Key 32 ký tự hex (ví dụ: 0123abcd...)", text: $authKeyHex)
                         .textFieldStyle(.roundedBorder)
                         .font(.system(.caption, design: .monospaced))
@@ -673,6 +688,36 @@ struct BluetoothConnectionPanel: View {
                 }
                 .padding(10)
                 .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .fileImporter(
+                    isPresented: $showManifestImporter,
+                    allowedContentTypes: [.item, .data, .folder],
+                    allowsMultipleSelection: true
+                ) { result in
+                    switch result {
+                    case .failure(let error):
+                        onError("Không mở được file: \(error.localizedDescription)")
+                    case .success(let urls):
+                        do {
+                            let keys = try MiFitnessManifestParser.extractKeys(from: urls)
+                            if keys.count == 1, let first = keys.first {
+                                applyExtractedKey(first)
+                            } else {
+                                extractedKeys = keys
+                                showKeyPicker = true
+                            }
+                        } catch {
+                            onError(error.localizedDescription)
+                        }
+                    }
+                }
+                .confirmationDialog("Chọn thiết bị từ manifest.sqlite", isPresented: $showKeyPicker, titleVisibility: .visible) {
+                    ForEach(extractedKeys) { item in
+                        Button("\(item.name)\(item.mac.map { " (\($0))" } ?? "")") {
+                            applyExtractedKey(item)
+                        }
+                    }
+                    Button("Hủy", role: .cancel) {}
+                }
 
                 if session.isAuthenticated {
                     VStack(alignment: .leading, spacing: 4) {
@@ -772,6 +817,14 @@ struct BluetoothConnectionPanel: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+    }
+
+    private func applyExtractedKey(_ item: ExtractedBandKey) {
+        authKeyHex = item.authKey
+        if let pid = item.phoneId {
+            deviceId = pid
+        }
+        onError("Đã đọc Auth Key từ \(item.name)\(item.phoneId != nil ? " (kèm Device ID)" : "")! Bấm \"Xác thực Mi Band 9\" để kết nối.")
     }
 }
 
