@@ -57,6 +57,8 @@ final class XiaomiBandSession: ObservableObject {
     @Published private(set) var storageTotal: UInt64?
     @Published private(set) var watchfaces: [XiaomiWatchfaceItem] = []
 
+    nonisolated init() {}
+
     private weak var peripheral: CBPeripheral?
     private var writeChar: CBCharacteristic?
     private var notifyChar: CBCharacteristic?

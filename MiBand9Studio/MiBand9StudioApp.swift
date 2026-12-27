@@ -137,7 +137,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         guard let peripheral = connectedPeripheral else { return }
         connectionStage = "Đang ngắt kết nối"
         status = "Đang ngắt kết nối…"
-        xiaomiSession.detach()
+        Task { @MainActor in xiaomiSession.detach() }
         central.cancelPeripheralConnection(peripheral)
     }
 
@@ -151,7 +151,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         readByteCount = nil
         fe95NotifyChar = nil
         fe95WriteChar = nil
-        xiaomiSession.detach()
+        Task { @MainActor in xiaomiSession.detach() }
         communicationResult = "Chưa kiểm tra giao tiếp"
         connectionStage = "Chưa kết nối"
     }
@@ -238,7 +238,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         connectedName = nil
         connectionStage = "Đã ngắt kết nối"
         pendingCharacteristicServices.removeAll()
-        xiaomiSession.detach()
+        Task { @MainActor in xiaomiSession.detach() }
         status = error.map { "Đã mất kết nối: \($0.localizedDescription)" } ?? "Đã ngắt kết nối"
     }
 
