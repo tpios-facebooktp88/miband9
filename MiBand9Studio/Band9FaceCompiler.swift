@@ -262,7 +262,33 @@ struct Band9FaceCompiler {
         }
 
         if config.showBattery {
-            try addMetric(kind: .battery, valueSrc: 0x0941, digits: 3, label: "BAT", badgeColor: .systemGreen)
+            let s = config.scale(for: .battery)
+            let iconW = max(14, Int((20 * s).rounded()))
+            let metricW = max(7, Int((10 * s).rounded()))
+            let pctW = max(8, Int((11 * s).rounded()))
+            let metricH = max(12, Int((18 * s).rounded()))
+            let textColor = config.color(for: .battery, fallback: .white)
+            let fKey = config.fontKey(for: .battery)
+
+            let iconData = try renderBatteryIconImage(width: iconW, height: metricH, color: .systemGreen)
+            let numFrames = try (0...9).map {
+                try renderTextImage("\($0)", width: metricW, height: metricH, fontSize: 13 * s, weight: .semibold, color: textColor, fontKey: fKey)
+            }
+            let pctData = try renderTextImage("%", width: pctW, height: metricH, fontSize: 12 * s, weight: .semibold, color: textColor, fontKey: fKey)
+
+            let c = config.center(for: .battery)
+            let totalW = iconW + metricW * 3 + pctW
+            let startX = Int(c.x.rounded()) - totalW / 2
+            let topY = Int16(Int(c.y.rounded()) - metricH / 2)
+
+            widgets.append(CompiledWidget(kind: .image(iconData), x: Int16(startX), y: topY, glyphWidth: iconW))
+            widgets.append(CompiledWidget(
+                kind: .number(valueSrc: 0x0841, digits: 3, alignment: 2, blanking: 1, spacing: 0, frames: numFrames),
+                x: Int16(startX + iconW),
+                y: topY,
+                glyphWidth: metricW
+            ))
+            widgets.append(CompiledWidget(kind: .image(pctData), x: Int16(startX + iconW + metricW * 3), y: topY, glyphWidth: pctW))
         }
         if config.showSteps {
             try addMetric(kind: .steps, valueSrc: 0x0821, digits: 5, label: "STP", badgeColor: config.accent)
@@ -721,7 +747,7 @@ struct Band9FaceCompiler {
         if let bgImage = config.backgroundImage {
             let imgSize = bgImage.size
             let baseScale = max(size.width / max(imgSize.width, 1), size.height / max(imgSize.height, 1))
-            let totalScale = baseScale * CGFloat(config.backgroundScale)
+            let totalScale = baseScale * CGFloat(max(1.0, config.backgroundScale))
             let drawW = imgSize.width * totalScale
             let drawH = imgSize.height * totalScale
             let rect = CGRect(
@@ -790,6 +816,23 @@ struct Band9FaceCompiler {
             let textSize = attrStr.size()
             let rect = CGRect(x: 0, y: (size.height - textSize.height) / 2, width: size.width, height: textSize.height)
             attrStr.draw(in: rect)
+        }
+        return try encodeImageToRLE(img)
+    }
+
+    private static func renderBatteryIconImage(width: Int, height: Int, color: UIColor) throws -> Data {
+        let size = CGSize(width: width, height: height)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let img = renderer.image { _ in
+            let cfg = UIImage.SymbolConfiguration(pointSize: CGFloat(height) * 0.72, weight: .semibold)
+            if let sym = UIImage(systemName: "battery.75", withConfiguration: cfg)?.withTintColor(color, renderingMode: .alwaysOriginal) {
+                let s = sym.size
+                let rect = CGRect(x: (size.width - s.width) / 2, y: (size.height - s.height) / 2, width: s.width, height: s.height)
+                sym.draw(in: rect)
+            }
         }
         return try encodeImageToRLE(img)
     }
@@ -894,7 +937,24 @@ struct Band9FaceCompiler {
                 )
             }
 
-            if config.showBattery { drawMetric("BAT 86", kind: .battery, fallback: .systemGreen) }
+            if config.showBattery {
+                let s = config.scale(for: .battery)
+                let c = config.center(for: .battery)
+                let textColor = config.color(for: .battery, fallback: .white)
+                let font = CustomFontManager.uiFont(for: config.fontKey(for: .battery), size: 12 * s, weight: .semibold)
+                let symCfg = UIImage.SymbolConfiguration(pointSize: 12 * s, weight: .semibold)
+                let sym = UIImage(systemName: "battery.75", withConfiguration: symCfg)?.withTintColor(.systemGreen, renderingMode: .alwaysOriginal)
+                let textAttr = NSAttributedString(string: "86%", attributes: [.font: font, .foregroundColor: textColor])
+                let textSize = textAttr.size()
+                let iconSize = sym?.size ?? .zero
+                let gap: CGFloat = 2 * s
+                let totalW = iconSize.width + gap + textSize.width
+                let startX = c.x - totalW / 2
+                if let sym {
+                    sym.draw(in: CGRect(x: startX, y: c.y - iconSize.height / 2, width: iconSize.width, height: iconSize.height))
+                }
+                textAttr.draw(at: CGPoint(x: startX + iconSize.width + gap, y: c.y - textSize.height / 2))
+            }
             if config.showSteps { drawMetric("STP 6842", kind: .steps, fallback: .white) }
             if config.showHeartRate { drawMetric("HR 74", kind: .heartRate, fallback: .systemRed) }
             if config.showCalories { drawMetric("CAL 248", kind: .calories, fallback: .systemOrange) }

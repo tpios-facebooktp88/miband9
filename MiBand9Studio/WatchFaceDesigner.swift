@@ -117,9 +117,9 @@ enum WatchWidgetKind: String, CaseIterable, Identifiable, Codable {
 
     var defaultPosition: CGPoint {
         switch self {
-        case .bluetooth: return CGPoint(x: 34, y: 34)
-        case .battery: return CGPoint(x: 138, y: 34)
-        case .weekday: return CGPoint(x: 96, y: 76)
+        case .bluetooth: return CGPoint(x: 54, y: 42)
+        case .battery: return CGPoint(x: 128, y: 42)
+        case .weekday: return CGPoint(x: 96, y: 78)
         case .hour: return CGPoint(x: 96, y: 138)
         case .ampm: return CGPoint(x: 158, y: 120)
         case .minute: return CGPoint(x: 96, y: 204)
@@ -130,9 +130,9 @@ enum WatchWidgetKind: String, CaseIterable, Identifiable, Codable {
         case .heartRate: return CGPoint(x: 140, y: 344)
         case .calories: return CGPoint(x: 52, y: 386)
         case .distance: return CGPoint(x: 140, y: 386)
-        case .standing: return CGPoint(x: 52, y: 426)
-        case .weather: return CGPoint(x: 140, y: 426)
-        case .brandBadge: return CGPoint(x: 96, y: 462)
+        case .standing: return CGPoint(x: 52, y: 424)
+        case .weather: return CGPoint(x: 140, y: 424)
+        case .brandBadge: return CGPoint(x: 96, y: 452)
         }
     }
 }
@@ -446,7 +446,7 @@ final class FaceSettings: ObservableObject {
         accent = saved.accent.swiftUIColor
         backgroundColor = saved.backgroundColor.swiftUIColor
         backgroundDim = saved.backgroundDim
-        backgroundScale = saved.backgroundScale
+        backgroundScale = max(1.0, saved.backgroundScale)
         backgroundOffsetX = saved.backgroundOffsetX
         backgroundOffsetY = saved.backgroundOffsetY
 
@@ -624,7 +624,7 @@ struct WatchFaceStudioPanel: View {
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
                     }
-                    Slider(value: $settings.backgroundScale, in: 0.5...3.0, step: 0.05)
+                    Slider(value: $settings.backgroundScale, in: 1.0...3.0, step: 0.05)
                         .tint(settings.accent)
                 }
 
@@ -997,26 +997,30 @@ struct WatchFaceStudioPanel: View {
 
     private var rightWatchPreviewColumn: some View {
         let selectedPos = settings.position(for: settings.selectedWidget)
+        let previewW: CGFloat = 132
+        let previewH: CGFloat = 337
+        let screenCornerRadius: CGFloat = previewW / 2
+        let bezelCornerRadius: CGFloat = (previewW + 8) / 2
         return VStack(spacing: 6) {
             ZStack {
                 if let binFace = settings.importedBinPreview {
                     Image(uiImage: binFace.previewImage)
                         .resizable()
                         .scaledToFill()
-                        .frame(width: 114, height: 291)
-                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .frame(width: previewW, height: previewH)
+                        .clipShape(RoundedRectangle(cornerRadius: screenCornerRadius, style: .continuous))
                 } else {
                     InteractiveWatchFacePreview(settings: settings)
-                        .frame(width: 114, height: 291)
+                        .frame(width: previewW, height: previewH)
                 }
             }
             .padding(4)
             .background(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                RoundedRectangle(cornerRadius: bezelCornerRadius, style: .continuous)
                     .fill(Color(white: 0.14))
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 28, style: .continuous)
+                RoundedRectangle(cornerRadius: bezelCornerRadius, style: .continuous)
                     .stroke(Color.white.opacity(0.22), lineWidth: 1.2)
             )
             .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
@@ -1077,7 +1081,7 @@ struct WatchFaceStudioPanel: View {
                 }
             }
         }
-        .frame(width: 126)
+        .frame(width: 144)
         .clipped()
         .contentShape(Rectangle())
     }
@@ -1087,8 +1091,8 @@ struct InteractiveWatchFacePreview: View {
     @ObservedObject var settings: FaceSettings
     @State private var dragStartPositions: [WatchWidgetKind: CGPoint] = [:]
 
-    private let screenWidth: CGFloat = 114
-    private let screenHeight: CGFloat = 291
+    private let screenWidth: CGFloat = 132
+    private let screenHeight: CGFloat = 337
 
     private var scale: CGFloat { screenWidth / 192.0 }
 
@@ -1267,7 +1271,7 @@ struct InteractiveWatchFacePreview: View {
                 }
             }
             .frame(width: screenWidth, height: screenHeight)
-            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: screenWidth / 2, style: .continuous))
         }
     }
 
