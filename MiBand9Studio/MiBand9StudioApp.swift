@@ -7,14 +7,6 @@ struct MiBand9StudioApp: App {
     var body: some Scene { WindowGroup { StudioView() } }
 }
 
-@MainActor
-final class FaceSettings: ObservableObject {
-    @Published var showSeconds = true
-    @Published var showDate = true
-    @Published var timeScale = 1.0
-    @Published var accent = Color(red: 0.35, green: 0.88, blue: 0.78)
-}
-
 struct BandDevice: Identifiable {
     let peripheral: CBPeripheral
     var advertisedName: String?
@@ -381,49 +373,13 @@ struct StudioView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
-                    VStack(alignment: .leading, spacing: 5) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("WATCH FACE STUDIO").font(.caption.bold()).tracking(1.5).foregroundStyle(.secondary)
-                        Text("Thiết kế & cài mặt đồng hồ").font(.title2.bold())
-                        Text("Xiaomi Smart Band 9 · BLE V2").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Thiết kế & cài mặt đồng hồ").font(.title3.bold())
+                        Text("Xiaomi Smart Band 9 · BLE V2").font(.caption).foregroundStyle(.secondary)
                     }.frame(maxWidth: .infinity, alignment: .leading)
 
-                    BluetoothConnectionPanel(
-                        manager: bluetooth,
-                        session: bluetooth.xiaomiSession,
-                        authKeyHex: $authKeyHex,
-                        deviceId: $deviceId,
-                        manifestFeedback: manifestFeedback,
-                        onPickManifest: { activePicker = .manifestFiles },
-                        onError: { showMessage($0) }
-                    )
-
-                    VStack(spacing: 12) {
-                        Text("XEM TRƯỚC · 192 × 490").font(.caption.bold()).foregroundStyle(.secondary)
-                        WatchFacePreview(settings: settings)
-                            .aspectRatio(192.0 / 490.0, contentMode: .fit)
-                            .frame(maxWidth: 190)
-                            .shadow(color: .black.opacity(0.25), radius: 16, y: 8)
-                        Text("Mô phỏng theo tỷ lệ màn hình thật; thời gian cập nhật mỗi giây.")
-                            .font(.caption2).foregroundStyle(.secondary).multilineTextAlignment(.center)
-                    }
-                    .frame(maxWidth: .infinity).padding(.vertical, 18)
-                    .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
-
-                    VStack(alignment: .leading, spacing: 16) {
-                        Text("THÀNH PHẦN").font(.caption.bold()).tracking(1.2).foregroundStyle(.secondary)
-                        Toggle("Hiển thị giây", isOn: $settings.showSeconds)
-                        Toggle("Hiển thị ngày dương", isOn: $settings.showDate)
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack {
-                                Text("Kích thước giờ")
-                                Spacer()
-                                Text("\(Int(settings.timeScale * 100))%").monospacedDigit().foregroundStyle(.secondary)
-                            }
-                            Slider(value: $settings.timeScale, in: 0.7...1.35, step: 0.05).tint(settings.accent)
-                        }
-                        ColorPicker("Màu nhấn", selection: $settings.accent, supportsOpacity: false)
-                    }
-                    .padding(18).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
+                    WatchFaceStudioPanel(settings: settings)
 
                     WatchfaceInstallPanel(
                         settings: settings,
@@ -433,6 +389,16 @@ struct StudioView: View {
                         onInstallDesigned: installDesignedWatchface,
                         onExportFace: exportDesignedWatchface,
                         onImportFace: { activePicker = .faceFile }
+                    )
+
+                    BluetoothConnectionPanel(
+                        manager: bluetooth,
+                        session: bluetooth.xiaomiSession,
+                        authKeyHex: $authKeyHex,
+                        deviceId: $deviceId,
+                        manifestFeedback: manifestFeedback,
+                        onPickManifest: { activePicker = .manifestFiles },
+                        onError: { showMessage($0) }
                     )
 
                     Text("MiBand 9 Studio · v0.3.4 (12)").font(.caption2).foregroundStyle(.tertiary)
@@ -521,9 +487,25 @@ struct StudioView: View {
             faceId: faceId,
             title: faceTitle,
             showSeconds: settings.showSeconds,
+            showAMPM: settings.showAMPM,
+            showWeekday: settings.showWeekday,
             showDate: settings.showDate,
+            showLunarDate: settings.showLunarDate,
+            showBattery: settings.showBattery,
+            showSteps: settings.showSteps,
+            showHeartRate: settings.showHeartRate,
+            showCalories: settings.showCalories,
+            showDistance: settings.showDistance,
+            showStanding: settings.showStanding,
+            showWeather: settings.showWeather,
+            showBluetooth: settings.showBluetooth,
+            showBrandBadge: settings.showBrandBadge,
             timeScale: settings.timeScale,
-            accent: UIColor(settings.accent)
+            accent: UIColor(settings.accent),
+            backgroundColor: UIColor(settings.backgroundColor),
+            backgroundImage: settings.backgroundImage,
+            backgroundDim: settings.backgroundDim,
+            positions: settings.positions
         )
         return try Band9FaceCompiler.compile(config: config)
     }
@@ -896,48 +878,5 @@ struct BluetoothConnectionPanel: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
-    }
-}
-
-struct WatchFacePreview: View {
-    @ObservedObject var settings: FaceSettings
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { timeline in
-            let date = timeline.date
-            VStack(spacing: 0) {
-                Spacer(minLength: 0)
-                Text(date.formatted(.dateTime.weekday(.abbreviated).locale(Locale(identifier: "en_US"))).uppercased())
-                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                    .tracking(2.2).foregroundStyle(settings.accent.opacity(0.9)).padding(.bottom, 16)
-                VStack(spacing: -2) {
-                    Text(date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted))))
-                    HStack(spacing: 5) {
-                        Text(date.formatted(.dateTime.minute(.twoDigits)))
-                        if settings.showSeconds {
-                            Text(date.formatted(.dateTime.second(.twoDigits)))
-                                .font(.system(size: 18, weight: .medium, design: .rounded))
-                                .foregroundStyle(settings.accent).padding(.top, 12)
-                        }
-                    }
-                }
-                .font(.system(size: 47 * settings.timeScale, weight: .light, design: .rounded))
-                .monospacedDigit().minimumScaleFactor(0.5).lineLimit(1).foregroundStyle(.white)
-                if settings.showDate {
-                    Text(date.formatted(.dateTime.day().month(.abbreviated).year()))
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.82)).padding(.top, 18)
-                }
-                Spacer(minLength: 0)
-                HStack(spacing: 5) {
-                    Circle().fill(settings.accent).frame(width: 5, height: 5)
-                    Text("MI BAND 9").font(.system(size: 8, weight: .semibold, design: .rounded))
-                        .tracking(2).foregroundStyle(.white.opacity(0.55))
-                }.padding(.bottom, 24)
-            }
-            .padding(.horizontal, 10).frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.black).clipShape(RoundedRectangle(cornerRadius: 34, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 34, style: .continuous).stroke(.white.opacity(0.16), lineWidth: 1))
-        }
     }
 }
