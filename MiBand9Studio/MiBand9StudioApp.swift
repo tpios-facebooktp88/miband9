@@ -324,7 +324,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         readByteCount = data.count
         connectionStage = "Communication Verified"
         communicationResult = "Đọc thành công characteristic \(characteristic.uuid.uuidString) · \(data.count) byte nhận được."
-        gattDetails.append("READ OK · \(characteristic.uuid.uuidString) · Parent service \(characteristic.service?.uuid.uuidString ?? "unknown") · \(data.count) byte · \(data.map { String(format: "%02X", $0) }.joined(separator: " "))")
+        gattDetails.append("READ OK · \(characteristic.uuid.uuidString) · Parent service \(characteristic.service.uuid.uuidString) · \(data.count) byte · \(data.map { String(format: "%02X", $0) }.joined(separator: " "))")
         status = "Đã xác nhận giao tiếp GATT · nhận \(data.count) byte từ thiết bị"
     }
 }
