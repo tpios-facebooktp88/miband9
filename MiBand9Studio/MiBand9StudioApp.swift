@@ -375,6 +375,7 @@ struct StudioView: View {
     @State private var showShareSheet = false
     @State private var extractedKeys: [ExtractedBandKey] = []
     @State private var showKeyPicker = false
+    @State private var manifestFeedback: String?
 
     var body: some View {
         NavigationStack {
@@ -391,6 +392,7 @@ struct StudioView: View {
                         session: bluetooth.xiaomiSession,
                         authKeyHex: $authKeyHex,
                         deviceId: $deviceId,
+                        manifestFeedback: manifestFeedback,
                         onPickManifest: { activePicker = .manifestFiles },
                         onError: { showMessage($0) }
                     )
@@ -433,7 +435,7 @@ struct StudioView: View {
                         onImportFace: { activePicker = .faceFile }
                     )
 
-                    Text("MiBand 9 Studio · v0.3.2 (10)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("MiBand 9 Studio · v0.3.3 (11)").font(.caption2).foregroundStyle(.tertiary)
                 }.padding()
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -449,7 +451,9 @@ struct StudioView: View {
                     DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: false) { urls in
                         activePicker = nil
                         if let url = urls.first {
-                            handleImportedFile(.success(url))
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                                handleImportedFile(.success(url))
+                            }
                         }
                     } onCancel: {
                         activePicker = nil
@@ -457,7 +461,9 @@ struct StudioView: View {
                 case .manifestFiles:
                     DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: true) { urls in
                         activePicker = nil
-                        handleManifestSelection(urls)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            handleManifestSelection(urls)
+                        }
                     } onCancel: {
                         activePicker = nil
                     }
@@ -485,10 +491,12 @@ struct StudioView: View {
             if keys.count == 1, let first = keys.first {
                 applyExtractedKey(first)
             } else {
+                manifestFeedback = "Tìm thấy \(keys.count) thiết bị trong manifest."
                 extractedKeys = keys
                 showKeyPicker = true
             }
         } catch {
+            manifestFeedback = error.localizedDescription
             showMessage(error.localizedDescription)
         }
     }
@@ -498,7 +506,9 @@ struct StudioView: View {
         if let pid = item.phoneId {
             deviceId = pid
         }
-        showMessage("Đã đọc Auth Key từ \(item.name)\(item.phoneId != nil ? " (kèm Device ID)" : "")! Bấm \"Xác thực Mi Band 9\" để kết nối.")
+        let msg = "Đã đọc Auth Key từ \(item.name)\(item.phoneId != nil ? " (kèm Device ID)" : "")! Bấm \"Xác thực Mi Band 9\" để kết nối."
+        manifestFeedback = msg
+        showMessage(msg)
     }
 
     private func showMessage(_ text: String) {
@@ -656,7 +666,7 @@ struct DocumentPickerView: UIViewControllerRepresentable {
     }
 
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: false)
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: true)
         picker.allowsMultipleSelection = allowsMultipleSelection
         picker.delegate = context.coordinator
         return picker
@@ -688,6 +698,7 @@ struct BluetoothConnectionPanel: View {
     @ObservedObject var session: XiaomiBandSession
     @Binding var authKeyHex: String
     @Binding var deviceId: String
+    let manifestFeedback: String?
     let onPickManifest: () -> Void
     let onError: (String) -> Void
 
@@ -744,6 +755,12 @@ struct BluetoothConnectionPanel: View {
                         }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
+                    }
+
+                    if let manifestFeedback {
+                        Text(manifestFeedback)
+                            .font(.caption2)
+                            .foregroundStyle(.blue)
                     }
 
                     SecureField("Auth Key 32 ký tự hex (ví dụ: 0123abcd...)", text: $authKeyHex)
