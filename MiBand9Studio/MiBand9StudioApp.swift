@@ -376,10 +376,10 @@ struct StudioView: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Xuất mặt đồng hồ", systemImage: "square.and.arrow.up").font(.headline)
-                        Text("Xuất gói .bin/.face và truyền Bluetooth chưa được bật vì cần kiểm chứng bộ đóng gói bằng file mẫu thật và cơ chế xác thực thiết bị.")
+                        Text("Trạng thái: chưa có bộ biên dịch .face trong ứng dụng. Bản hiện tại chỉ thiết kế và xem trước; chưa tạo được file cài đặt cho vòng tay.")
                             .font(.footnote).foregroundStyle(.secondary)
                         Button { showExportNotice = true } label: {
-                            Label("Kiểm tra xuất Watch Face", systemImage: "lock.shield").frame(maxWidth: .infinity)
+                            Label("Xem điều kiện còn thiếu", systemImage: "info.circle").frame(maxWidth: .infinity)
                         }.buttonStyle(.borderedProminent).tint(settings.accent)
                     }
                     .padding(18).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
@@ -389,10 +389,10 @@ struct StudioView: View {
             }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .principal) { Text("MiBand 9 Studio").font(.headline) } }
-            .alert("Chưa thể xuất gói cài đặt", isPresented: $showExportNotice) {
+            .alert("Chưa có bộ xuất Watch Face", isPresented: $showExportNotice) {
                 Button("Đã hiểu", role: .cancel) { }
             } message: {
-                Text("Định dạng đã có tài liệu reverse-engineered, nhưng cần đối chiếu file mẫu hợp lệ và kiểm thử bộ đóng gói trước khi tạo file cài được lên vòng tay.")
+                Text("Bản hiện tại mới có giao diện thiết kế và Preview trên iPhone. Chưa có mã biên dịch/đóng gói định dạng .face, chưa có file mẫu hợp lệ được dùng để kiểm thử đầu ra, và chưa xác minh cơ chế xác thực cùng truyền gói tới Mi Band 9. Vì vậy ứng dụng chưa thể tạo file cài đặt hoặc cài mặt đồng hồ. Trạng thái Bluetooth/GATT không làm thay đổi các điều kiện này.")
             }
         }.tint(settings.accent)
     }
