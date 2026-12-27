@@ -362,11 +362,19 @@ struct StudioView: View {
     @State private var faceTitle = "MiBand9 Studio"
     @State private var faceId = Band9FaceCompiler.generateRandomFaceId()
 
+    enum ActivePicker: Identifiable {
+        case faceFile
+        case manifestFiles
+        var id: Int { hashValue }
+    }
+
     @State private var alertMessage: String?
     @State private var showAlert = false
-    @State private var showFileImporter = false
+    @State private var activePicker: ActivePicker?
     @State private var exportedFileURL: URL?
     @State private var showShareSheet = false
+    @State private var extractedKeys: [ExtractedBandKey] = []
+    @State private var showKeyPicker = false
 
     var body: some View {
         NavigationStack {
@@ -383,6 +391,7 @@ struct StudioView: View {
                         session: bluetooth.xiaomiSession,
                         authKeyHex: $authKeyHex,
                         deviceId: $deviceId,
+                        onPickManifest: { activePicker = .manifestFiles },
                         onError: { showMessage($0) }
                     )
 
@@ -421,10 +430,10 @@ struct StudioView: View {
                         faceId: $faceId,
                         onInstallDesigned: installDesignedWatchface,
                         onExportFace: exportDesignedWatchface,
-                        onImportFace: { showFileImporter = true }
+                        onImportFace: { activePicker = .faceFile }
                     )
 
-                    Text("MiBand 9 Studio · v0.3.0 (8)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("MiBand 9 Studio · v0.3.2 (10)").font(.caption2).foregroundStyle(.tertiary)
                 }.padding()
             }
             .navigationBarTitleDisplayMode(.inline)
@@ -434,8 +443,33 @@ struct StudioView: View {
             } message: {
                 Text(alertMessage ?? "")
             }
-            .fileImporter(isPresented: $showFileImporter, allowedContentTypes: [.data, .item]) { result in
-                handleImportedFile(result)
+            .sheet(item: $activePicker) { picker in
+                switch picker {
+                case .faceFile:
+                    DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: false) { urls in
+                        activePicker = nil
+                        if let url = urls.first {
+                            handleImportedFile(.success(url))
+                        }
+                    } onCancel: {
+                        activePicker = nil
+                    }
+                case .manifestFiles:
+                    DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: true) { urls in
+                        activePicker = nil
+                        handleManifestSelection(urls)
+                    } onCancel: {
+                        activePicker = nil
+                    }
+                }
+            }
+            .confirmationDialog("Chọn thiết bị từ manifest.sqlite", isPresented: $showKeyPicker, titleVisibility: .visible) {
+                ForEach(extractedKeys) { item in
+                    Button("\(item.name)\(item.mac.map { " (\($0))" } ?? "")") {
+                        applyExtractedKey(item)
+                    }
+                }
+                Button("Hủy", role: .cancel) {}
             }
             .sheet(isPresented: $showShareSheet) {
                 if let url = exportedFileURL {
@@ -443,6 +477,28 @@ struct StudioView: View {
                 }
             }
         }.tint(settings.accent)
+    }
+
+    private func handleManifestSelection(_ urls: [URL]) {
+        do {
+            let keys = try MiFitnessManifestParser.extractKeys(from: urls)
+            if keys.count == 1, let first = keys.first {
+                applyExtractedKey(first)
+            } else {
+                extractedKeys = keys
+                showKeyPicker = true
+            }
+        } catch {
+            showMessage(error.localizedDescription)
+        }
+    }
+
+    private func applyExtractedKey(_ item: ExtractedBandKey) {
+        authKeyHex = item.authKey
+        if let pid = item.phoneId {
+            deviceId = pid
+        }
+        showMessage("Đã đọc Auth Key từ \(item.name)\(item.phoneId != nil ? " (kèm Device ID)" : "")! Bấm \"Xác thực Mi Band 9\" để kết nối.")
     }
 
     private func showMessage(_ text: String) {
@@ -589,19 +645,55 @@ struct ShareSheet: UIViewControllerRepresentable {
     func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
+struct DocumentPickerView: UIViewControllerRepresentable {
+    let contentTypes: [UTType]
+    let allowsMultipleSelection: Bool
+    let onPick: ([URL]) -> Void
+    let onCancel: () -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onPick: onPick, onCancel: onCancel)
+    }
+
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: contentTypes, asCopy: false)
+        picker.allowsMultipleSelection = allowsMultipleSelection
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+
+    final class Coordinator: NSObject, UIDocumentPickerDelegate {
+        let onPick: ([URL]) -> Void
+        let onCancel: () -> Void
+
+        init(onPick: @escaping ([URL]) -> Void, onCancel: @escaping () -> Void) {
+            self.onPick = onPick
+            self.onCancel = onCancel
+        }
+
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            onPick(urls)
+        }
+
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+            onCancel()
+        }
+    }
+}
+
 struct BluetoothConnectionPanel: View {
     @ObservedObject var manager: BandBLEManager
     @ObservedObject var session: XiaomiBandSession
     @Binding var authKeyHex: String
     @Binding var deviceId: String
+    let onPickManifest: () -> Void
     let onError: (String) -> Void
 
     @State private var showGatt = false
     @State private var showLogs = false
     @State private var isAuthenticating = false
-    @State private var showManifestImporter = false
-    @State private var extractedKeys: [ExtractedBandKey] = []
-    @State private var showKeyPicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -645,7 +737,7 @@ struct BluetoothConnectionPanel: View {
                         Text("XÁC THỰC XIAOMI (AUTH KEY)").font(.caption2.bold()).foregroundStyle(.secondary)
                         Spacer()
                         Button {
-                            showManifestImporter = true
+                            onPickManifest()
                         } label: {
                             Label("Chọn manifest.sqlite", systemImage: "doc.text.magnifyingglass")
                                 .font(.caption2.bold())
@@ -688,36 +780,6 @@ struct BluetoothConnectionPanel: View {
                 }
                 .padding(10)
                 .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
-                .fileImporter(
-                    isPresented: $showManifestImporter,
-                    allowedContentTypes: [.item, .data, .folder],
-                    allowsMultipleSelection: true
-                ) { result in
-                    switch result {
-                    case .failure(let error):
-                        onError("Không mở được file: \(error.localizedDescription)")
-                    case .success(let urls):
-                        do {
-                            let keys = try MiFitnessManifestParser.extractKeys(from: urls)
-                            if keys.count == 1, let first = keys.first {
-                                applyExtractedKey(first)
-                            } else {
-                                extractedKeys = keys
-                                showKeyPicker = true
-                            }
-                        } catch {
-                            onError(error.localizedDescription)
-                        }
-                    }
-                }
-                .confirmationDialog("Chọn thiết bị từ manifest.sqlite", isPresented: $showKeyPicker, titleVisibility: .visible) {
-                    ForEach(extractedKeys) { item in
-                        Button("\(item.name)\(item.mac.map { " (\($0))" } ?? "")") {
-                            applyExtractedKey(item)
-                        }
-                    }
-                    Button("Hủy", role: .cancel) {}
-                }
 
                 if session.isAuthenticated {
                     VStack(alignment: .leading, spacing: 4) {
@@ -817,14 +879,6 @@ struct BluetoothConnectionPanel: View {
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
-    }
-
-    private func applyExtractedKey(_ item: ExtractedBandKey) {
-        authKeyHex = item.authKey
-        if let pid = item.phoneId {
-            deviceId = pid
-        }
-        onError("Đã đọc Auth Key từ \(item.name)\(item.phoneId != nil ? " (kèm Device ID)" : "")! Bấm \"Xác thực Mi Band 9\" để kết nối.")
     }
 }
 
