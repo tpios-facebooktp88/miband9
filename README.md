@@ -6,6 +6,7 @@ iOS prototype for designing and previewing Xiaomi Smart Band 9 watch faces.
 
 - Live preview at the 192 x 490 display ratio, with hour, minute, second and Gregorian date.
 - Preview refreshes every second.
+- Watch-face export is not implemented yet: the app does not contain a `.face` compiler/package builder, validated sample-output tests, Xiaomi authentication, or watch-face transfer. The export status action explains these blockers and does not generate a placeholder package.
 - Basic controls: show or hide seconds/date, adjust time size and accent color.
 - BLE scan of nearby peripherals without a guessed service filter; only devices with a non-empty advertised/peripheral name appear in the list. Unnamed advertisements are hidden, but scanning continues so a later name can still be detected.
 - Device selection and disconnection using CoreBluetooth.
@@ -55,4 +56,4 @@ References:
 - https://gist.github.com/basenc/c0356f47c851f821f437375de45cfa70/a25d9cadd2e7fa1a00a70636d3d8d63a0faa6b85
 - https://www.mibandnotify.com/tutorial/mi-band-9/watchfaces/install-watchface--2205.html
 
-Current app version: 0.2.4, build 6.
+Current app version: 0.2.5, build 7.
