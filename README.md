@@ -1,59 +1,54 @@
 # MiBand9 Studio
 
-iOS prototype for designing and previewing Xiaomi Smart Band 9 watch faces.
+iOS app for designing, compiling, and installing Xiaomi Smart Band 9 watch faces over Bluetooth Low Energy (BLE V2).
 
-## Current prototype
+Current app version: **0.3.4 (build 12)** · Latest IPA release: `miband-8`.
 
-- Live preview at the 192 x 490 display ratio, with hour, minute, second and Gregorian date.
-- Preview refreshes every second.
-- Watch-face export is not implemented yet: the app does not contain a `.face` compiler/package builder, validated sample-output tests, Xiaomi authentication, or watch-face transfer. The export status action explains these blockers and does not generate a placeholder package.
-- Basic controls: show or hide seconds/date, adjust time size and accent color.
-- BLE scan of nearby peripherals without a guessed service filter; only devices with a non-empty advertised/peripheral name appear in the list. Unnamed advertisements are hidden, but scanning continues so a later name can still be detected.
-- Device selection and disconnection using CoreBluetooth.
-- Connection evidence is separated into BLE Connected, GATT Ready and Communication Verified. Each characteristic row includes its exact parent service UUID, so service/characteristic relationships can be checked from the device rather than inferred from a flat list.
-- After GATT discovery, the app performs at most one read-only probe against the first characteristic advertising the Read property. It never writes data or enables notifications. Communication Verified is shown only after a successful read callback returns a payload.
-- BLE discovery is not Xiaomi authentication. Watch-face transfer/export remains disabled until the real package format and authorization/transfer protocol are verified.
+## Features implemented
 
-## Connect Xiaomi Smart Band 9
+- **Watch face designer & live preview**:
+  - 192 × 490 display aspect ratio with 1-second live updates.
+  - Controls for seconds visibility, Gregorian date visibility, hour/minute scale, accent color, watch-face title, and 9-digit numeric ID.
+- **Band 9 `.face` v2 compiler ([`Band9FaceCompiler.swift`](MiBand9Studio/Band9FaceCompiler.swift))**:
+  - Renders watch-face assets via CoreGraphics and encodes them to Band 9 **RGB565+Alpha RLE v10** (`E0 21 A5 5A`).
+  - Packs the v2 `.face` binary (`5A A5 34 12`, 168-byte header, 88-byte face descriptor, resource index tables, element/widget payloads, and `192 × 490` preview).
+  - Supports exporting `.face` files via iOS Share Sheet and importing existing `.face` files from Files.
+- **Mi Fitness `manifest.sqlite` extractor ([`MiFitnessManifestParser.swift`](MiBand9Studio/MiFitnessManifestParser.swift))**:
+  - Imports `manifest.sqlite` + `manifest.sqlite-wal` (from `On My iPhone → Mi Fitness → MHWCahe → <id> → VirtualDevice_registerList`) using a UIKit `UIDocumentPickerViewController` (`asCopy: true`) and opens the temp copy with `SQLITE_OPEN_READWRITE` for WAL replay.
+  - Parses the `NSKeyedArchiver` `bplist00` payload in `registerList*` rows to auto-fill the 32-hex-char **Auth Key** and **`phone_id` (Device ID)**.
+- **BLE V2 transport, Xiaomi Auth & Watchface Installer**:
+  - Scans and connects to nearby peripherals via CoreBluetooth ([`MiBand9StudioApp.swift`](MiBand9Studio/MiBand9StudioApp.swift)).
+  - Detects Xiaomi BLE V2 service `FE95` with notify `005E` and write `005F`, enables notifications, and exchanges V2 session config frames (`A5 A5`, CRC-16/ARC, TX window, ACK/NACK).
+  - Implements Xiaomi Auth (`1/26` `appVerify` → `miwear-auth` HKDF-style key derivation → `1/27` `appConfirm` with AES-128-CCM `CompanionDevice`), with automatic fallback attempts (nonce-only, `deviceId`, UUID variants, and iOS session profile) in [`XiaomiBandSession.swift`](MiBand9Studio/XiaomiBandSession.swift).
+  - Uses zero-dependency CryptoKit + CommonCrypto ([`MiBandCrypto.swift`](MiBand9Studio/MiBandCrypto.swift)) and a lightweight Protobuf2 wire codec ([`XiaomiProto.swift`](MiBand9Studio/XiaomiProto.swift)).
+  - Implements watchface installation (`4/4` install start → `22/0` DataUpload type 16 with MD5/CRC-32 chunked streaming → `4/1` activate watchface), plus listing/switching/deleting installed watchfaces.
 
-1. Install and open MiBand 9 Studio on a real iPhone. Allow the iOS Bluetooth permission when prompted.
-2. Keep the band nearby and make sure Bluetooth is enabled on the iPhone.
-3. In **KẾT NỐI ĐỒNG HỒ**, tap **Quét thiết bị**.
-4. Select the device that corresponds to the band. A matching advertised name is only a hint; confirm the device identity before relying on it.
-5. The app reports **BLE Connected** only after CoreBluetooth calls `didConnect`.
-6. It then discovers GATT services and characteristics and reports **GATT Ready** when discovery callbacks finish.
-7. It attempts one read-only probe on the first characteristic advertising the Read property. **Communication Verified** appears only when CoreBluetooth returns a successful read callback with a data payload. A failed read or absence of readable characteristics is shown separately; GATT Ready alone does not prove data exchange.
-8. Tap **Ngắt kết nối** when finished.
+## Project structure
 
-The app's communication probe is deliberately read-only. It does not write commands, enable notifications, pair/unpair the band, or attempt Xiaomi-specific authentication. The first readable characteristic is not assumed to be a Xiaomi control channel; a successful read proves a GATT data exchange with the connected peripheral, not Xiaomi authentication or watch-face transfer capability. A successful GATT connection does not yet prove that watch-face installation can work independently of Mi Fitness. Keep the existing Mi Fitness pairing intact while testing.
+- `MiBand9Studio/MiBand9StudioApp.swift` — SwiftUI UI (`StudioView`, `BluetoothConnectionPanel`, `WatchfaceInstallPanel`, `WatchFacePreview`, `DocumentPickerView`) and `BandBLEManager`.
+- `MiBand9Studio/MiBandCrypto.swift` — Auth key parser, `HMAC-SHA256`, `miwear-auth` key derivation, `AES-128-CTR`, `AES-128-CCM`, `MD5`, `CRC-16/ARC`, `CRC-32`.
+- `MiBand9Studio/XiaomiProto.swift` — Minimal Protobuf2 wire encoder/decoder for Xiaomi Wear commands.
+- `MiBand9Studio/XiaomiBandSession.swift` — BLE V2 framing, auth handshake, device/watchface queries, and `DataUpload` installer.
+- `MiBand9Studio/Band9FaceCompiler.swift` — Band 9 v2 `.face` binary compiler and RLE RGB565+A asset renderer.
+- `MiBand9Studio/MiFitnessManifestParser.swift` — SQLite3 + `bplist00`/`NSKeyedArchiver` parser for extracting Auth Key and `phone_id` from Mi Fitness `manifest.sqlite`.
+- `MiBand9Studio.xcodeproj/project.pbxproj` — Xcode project (iOS 16.3+, Swift 5.0, zero external SPM dependencies).
+- `.github/workflows/ios-ipa.yml` — Manual `workflow_dispatch` workflow on `macos-15` that builds an unsigned `.ipa` and publishes it to GitHub Releases.
 
-If no device appears: check iOS Settings → Privacy & Security → Bluetooth for app permission, ensure Bluetooth is on, move the band closer, and scan again. The status now distinguishes receiving no BLE advertisements from receiving BLE advertisements that contain no usable device name. CoreBluetooth can only report peripherals that are advertising and visible to the iPhone; the app cannot force a band to advertise. Public Xiaomi documentation does not establish whether Smart Band 9 continues advertising while Mi Fitness is connected, so do not assume Mi Fitness is blocking discovery and do not unpair the band just to troubleshoot. iOS Simulator cannot validate a real BLE connection; use the installed app on the iPhone.
+## How to use on iPhone
 
-## Build and download IPA
+1. Download the latest `.ipa` from [Releases](https://github.com/tpios-facebooktp88/miband9/releases) and sideload it onto an iPhone (iOS 16.3+).
+2. Open **MiBand 9 Studio** and allow Bluetooth permission.
+3. Tap **Quét thiết bị** and connect to **Xiaomi Smart Band 9**.
+4. Tap **Chọn manifest.sqlite**, navigate to **On My iPhone → Mi Fitness → MHWCahe → `<number>` → VirtualDevice_registerList**, select `manifest.sqlite` (and `manifest.sqlite-wal` if present), and tap **Open** to auto-fill Auth Key and `phone_id`.
+5. Tap **Xác thực Mi Band 9** and wait for **AUTHENTICATED**.
+6. Design a watch face (or tap **Cài file .face** to pick an existing `.face` file) and tap **Cài mặt đồng hồ này lên Mi Band 9**.
 
-The GitHub Actions workflow is **manual only**. It does not run on push or pull requests.
+## Build IPA
 
-1. Open the [Actions page](https://github.com/tpios-facebooktp88/miband9/actions/workflows/ios-ipa.yml).
-2. Select **Build MiBand9 Studio IPA**.
-3. Tap **Run workflow** and confirm the `main` branch.
-4. Wait for the build, IPA validation and Release publication steps to finish successfully.
-5. Download the `.ipa` from the GitHub [Releases page](https://github.com/tpios-facebooktp88/miband9/releases). The Actions run also retains an artifact for 30 days.
+The GitHub Actions workflow `.github/workflows/ios-ipa.yml` is triggered manually (`workflow_dispatch` on `main`):
+1. Open **Actions → Build MiBand 9 Studio IPA → Run workflow**.
+2. Wait for the `macos-15` build to complete and download the `.ipa` from **Releases** or **Artifacts**.
 
-Release tags use `v{VERSION}-build{BUILD}`, and the attached file uses `MiBand9-v{VERSION}-build{BUILD}.ipa`. The workflow refuses to publish if that tag already exists; increase both the app version and build number in the Xcode project before preparing a new build. The workflow itself does not change version numbers.
+## Handoff notes & next steps
 
-The IPA is currently **unsigned** (`CODE_SIGNING_ALLOWED=NO`). A successful build and ZIP/Info.plist validation do not guarantee that it can be installed directly on every iPhone. Installation requires a compatible signing or sideloading method.
-
-## Research notes
-
-Xiaomi lists the Smart Band 9 display as 192 x 490 pixels. Mi Create documentation describes a visual canvas and building a .FACE output. Community reverse-engineering references can guide further work, but do not prove that this app can install a face directly to the band.
-
-Independent installation without Mi Fitness pairing/authentication remains unverified.
-
-References:
-- https://www.mi.com/global/product/xiaomi-smart-band-9/specs/
-- https://ooflet.github.io/docs/quickstart/intro/
-- https://ooflet.github.io/docs/quickstart/testing/
-- https://gist.github.com/basenc/c0356f47c851f821f437375de45cfa70/a25d9cadd2e7fa1a00a70636d3d8d63a0faa6b85
-- https://www.mibandnotify.com/tutorial/mi-band-9/watchfaces/install-watchface--2205.html
-
-Current app version: 0.2.5, build 7.
+See [`docs/WATCHFACE-INSTALL-RESEARCH.md`](docs/WATCHFACE-INSTALL-RESEARCH.md) for protocol references, real-device testing status, and next items to verify/extend.

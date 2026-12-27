@@ -87,3 +87,34 @@ References:
 - https://github.com/ptrinh/miband-hack/blob/main/docs/protocol.md
 - https://github.com/brigealong/miband9-face-packer/blob/main/docs/FORMAT.zh-CN.md
 - https://github.com/Vadim170/miband9-minimal-analog
+
+---
+
+## Implementation Handoff (2026-12-27, v0.3.0 → v0.3.4)
+
+### What has been implemented
+1. **Crypto & Checksums (`MiBand9Studio/MiBandCrypto.swift`)**
+   - `HMAC-SHA256`, `MD5` (via `CryptoKit`), `AES-128-CTR` (`IV = key`, via `CommonCrypto` `kCCModeCTR` + `kCCModeOptionCTR_BE`), `AES-128-CCM` (4-byte tag, RFC 3610 via `CommonCrypto` ECB block), `CRC-16/ARC` (`0xA001`), and `CRC-32`.
+2. **Protobuf2 Wire Codec (`MiBand9Studio/XiaomiProto.swift`)**
+   - Zero-dependency wire encoder/decoder for `Command`, `Account` (`1/26` `appVerify`, `1/27` `appConfirm`), `CompanionDevice`, `System` (`2/1` battery, `2/2` deviceInfo, `2/62` storageInfo), `Watchface` (`4/0` list, `4/1` set, `4/2` delete, `4/4` installStart), and `DataUpload` (`22/0`).
+3. **BLE V2 Session & Installer (`MiBand9Studio/XiaomiBandSession.swift`)**
+   - Attaches to `FE95` / `005E` (Notify) / `005F` (Write Without Response), sends V2 Session Config (`A5 A5`), manages 8-bit wrapping `seq`, TX window (`<= 32`), `ACK`/`NACK`, and 10s retransmission timer.
+   - Auth handshake with multi-attempt fallback (`nonce`, `deviceId`, `uuid-upper`, `uuid-lower`, iOS session profile) for iOS-paired bands.
+   - Watchface install pipeline: `4/4` `watchfaceInstallStart` → `22/0` `dataUploadRequest(type: 16)` → channel 2 chunked upload (`00 | 16 | md5 | size | data | crc32`) → `4/1` `watchfaceId`.
+4. **Band 9 `.face` v2 Compiler (`MiBand9Studio/Band9FaceCompiler.swift`)**
+   - Compiles the SwiftUI design (`FaceSettings`) into a v2 `.face` package (`5A A5 34 12`, 168-byte header, 88-byte descriptor, element/widget/image/image-list tables) with CoreGraphics-rendered digits/weekday/background/preview encoded as RGB565+A RLE v10 (`E0 21 A5 5A`).
+5. **Mi Fitness `manifest.sqlite` Extractor (`MiBand9Studio/MiFitnessManifestParser.swift`)**
+   - Uses `UIDocumentPickerViewController(..., asCopy: true)` presented via `.sheet` in `StudioView` (replacing nested SwiftUI `.fileImporter` modifiers that failed to present or dropped post-dismiss alerts).
+   - Copies `manifest.sqlite` and `manifest.sqlite-wal` to a temp directory and opens with `SQLITE_OPEN_READWRITE` so SQLite creates `-shm` and replays WAL frames without `SQLITE_CANTOPEN`.
+   - Parses `NSKeyedArchiver` `bplist00` blobs in `registerList*` rows to extract `encryptKey` (32 hex chars) and `phone_id`.
+
+### Real-device verification status & remaining items for next contributor
+- **Verified**:
+  - GitHub Actions `macos-15` unsigned `.ipa` builds cleanly (`miband-8` / `v0.3.4 (12)`).
+  - Real iPhone BLE discovery & GATT table (`FE95`, `005E`, `005F`) confirmed.
+- **Needs real-device testing & potential follow-ups**:
+  1. Test `manifest.sqlite` + `manifest.sqlite-wal` extraction on real iPhone (`miband8.ipa` includes the `SQLITE_OPEN_READWRITE` WAL fix).
+  2. Test Xiaomi Auth (`1/26` → `1/27`) on real Mi Band 9 and inspect `Log giao thức` in the UI if the band returns `NO_BOUND (4)` or times out.
+  3. Test installing a known-good public `.face` file (e.g. from `Vadim170/miband9-minimal-analog`) via **Cài file .face** first to validate `DataUpload` type 16 independent of the compiler.
+  4. Test installing a watchface compiled by `Band9FaceCompiler` and verify on-band rendering (alignment, date `1812`/`1012`/`2012`, seconds `1811`).
+  5. Optional future enhancements: AOD face support (`has_aod` second face descriptor), analog clock hands (`Shape27`), battery/steps widgets, and custom background image picker.
