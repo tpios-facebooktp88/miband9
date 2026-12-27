@@ -280,13 +280,13 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
             if p.contains(.notify) { flags.append("Notify") }
             if p.contains(.indicate) { flags.append("Indicate") }
             if flags.isEmpty { flags.append("Không có thuộc tính đọc/ghi/thông báo phổ biến") }
-            gattDetails.append("  • \(characteristic.uuid.uuidString) [\(flags.joined(separator: ", "))]")
+            gattDetails.append("  • \(characteristic.uuid.uuidString) · Parent service \(service.uuid.uuidString) [\(flags.joined(separator: ", "))]")
 
             // A read-only probe is safe at the GATT level; never write or enable notifications
             // without a verified Xiaomi protocol/characteristic contract.
             if !hasRequestedRead && p.contains(.read) {
                 hasRequestedRead = true
-                communicationResult = "Đang đọc characteristic Read đầu tiên: \(characteristic.uuid.uuidString)"
+                communicationResult = "Đang đọc \(characteristic.uuid.uuidString) thuộc service \(service.uuid.uuidString)"
                 peripheral.readValue(for: characteristic)
             }
         }
@@ -324,7 +324,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
         readByteCount = data.count
         connectionStage = "Communication Verified"
         communicationResult = "Đọc thành công characteristic \(characteristic.uuid.uuidString) · \(data.count) byte nhận được."
-        gattDetails.append("READ OK · \(characteristic.uuid.uuidString) · \(data.count) byte · \(data.map { String(format: "%02X", $0) }.joined(separator: " "))")
+        gattDetails.append("READ OK · \(characteristic.uuid.uuidString) · Parent service \(characteristic.service?.uuid.uuidString ?? "unknown") · \(data.count) byte · \(data.map { String(format: "%02X", $0) }.joined(separator: " "))")
         status = "Đã xác nhận giao tiếp GATT · nhận \(data.count) byte từ thiết bị"
     }
 }
@@ -384,7 +384,7 @@ struct StudioView: View {
                     }
                     .padding(18).background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
 
-                    Text("MiBand 9 Studio · v0.2.2 (4)").font(.caption2).foregroundStyle(.tertiary)
+                    Text("MiBand 9 Studio · v0.2.4 (6)").font(.caption2).foregroundStyle(.tertiary)
                 }.padding()
             }
             .navigationBarTitleDisplayMode(.inline)
