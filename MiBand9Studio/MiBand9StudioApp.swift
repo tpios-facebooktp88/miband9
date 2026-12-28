@@ -362,11 +362,15 @@ struct StudioView: View {
         var id: String { rawValue }
     }
 
+    struct ExportedFaceItem: Identifiable {
+        let id = UUID()
+        let url: URL
+    }
+
     @State private var alertMessage: String?
     @State private var showAlert = false
     @State private var activePicker: ActivePicker?
-    @State private var exportedFileURL: URL?
-    @State private var showShareSheet = false
+    @State private var exportedFileItem: ExportedFaceItem?
     @State private var extractedKeys: [ExtractedBandKey] = []
     @State private var showKeyPicker = false
     @State private var manifestFeedback: String?
@@ -472,10 +476,8 @@ struct StudioView: View {
                 }
                 Button("Hủy", role: .cancel) {}
             }
-            .sheet(isPresented: $showShareSheet) {
-                if let url = exportedFileURL {
-                    ShareSheet(items: [url])
-                }
+            .sheet(item: $exportedFileItem) { item in
+                ShareSheet(items: [item.url])
             }
         }.tint(settings.accent)
     }
@@ -567,11 +569,15 @@ struct StudioView: View {
     private func exportDesignedWatchface() {
         do {
             let faceData = try compileCurrentDesign()
-            let fileName = "\(faceTitle.replacingOccurrences(of: " ", with: "_"))_\(faceId).face"
+            let safeTitle = faceTitle
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+                .replacingOccurrences(of: "/", with: "-")
+                .replacingOccurrences(of: " ", with: "_")
+            let baseName = safeTitle.isEmpty ? "MiBand9Face" : safeTitle
+            let fileName = "\(baseName)_\(faceId).face"
             let url = FileManager.default.temporaryDirectory.appendingPathComponent(fileName)
             try faceData.write(to: url, options: .atomic)
-            exportedFileURL = url
-            showShareSheet = true
+            exportedFileItem = ExportedFaceItem(url: url)
         } catch {
             showMessage(error.localizedDescription)
         }
