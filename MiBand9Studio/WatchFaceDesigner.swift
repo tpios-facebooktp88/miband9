@@ -1500,11 +1500,28 @@ struct InteractiveWatchFacePreview: View {
 
             ZStack {
                 if strokeW > 0.05 {
-                    let steps = strokeW > 2.0 ? 16 : 8
-                    ForEach(0..<steps, id: \.self) { idx in
-                        let angle = (Double(idx) / Double(steps)) * (.pi * 2)
-                        content(strokeColor, fKey, wScale, spacing)
-                            .offset(x: strokeW * CGFloat(cos(angle)), y: strokeW * CGFloat(sin(angle)))
+                    let strokeView = content(strokeColor, fKey, wScale, spacing)
+                    let r = strokeW
+                    let d = r * 0.7071
+                    strokeView.offset(x: r, y: 0)
+                    strokeView.offset(x: -r, y: 0)
+                    strokeView.offset(x: 0, y: r)
+                    strokeView.offset(x: 0, y: -r)
+                    strokeView.offset(x: d, y: d)
+                    strokeView.offset(x: -d, y: d)
+                    strokeView.offset(x: d, y: -d)
+                    strokeView.offset(x: -d, y: -d)
+                    if strokeW > 2.0 {
+                        let a = r * 0.9239
+                        let b = r * 0.3827
+                        strokeView.offset(x: a, y: b)
+                        strokeView.offset(x: a, y: -b)
+                        strokeView.offset(x: -a, y: b)
+                        strokeView.offset(x: -a, y: -b)
+                        strokeView.offset(x: b, y: a)
+                        strokeView.offset(x: -b, y: a)
+                        strokeView.offset(x: b, y: -a)
+                        strokeView.offset(x: -b, y: -a)
                     }
                 }
                 content(color, fKey, wScale, spacing)
