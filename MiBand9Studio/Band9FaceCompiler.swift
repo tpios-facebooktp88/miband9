@@ -131,9 +131,9 @@ struct Band9FaceCompiler {
 
     private static func digitMetrics(font: UIFont, scaleX: CGFloat, scaleY: CGFloat, letterSpacing: CGFloat, strokeWidth: CGFloat) -> (width: Int, height: Int, spacing: UInt8) {
         let natural = measureMaxDigitSize(font: font)
-        let pad = Int((strokeWidth * 2).rounded(.up))
-        let baseW = max(4, Int((natural.width * scaleX).rounded(.up)) + pad)
-        let baseH = max(8, Int((natural.height * scaleY).rounded(.up)) + pad)
+        let padY = Int((strokeWidth * 2).rounded(.up))
+        let baseW = max(4, Int((natural.width * scaleX).rounded(.up)))
+        let baseH = max(8, Int((natural.height * scaleY).rounded(.up)) + padY)
         let spInt = Int(letterSpacing.rounded())
         if spInt >= 0 {
             return (baseW, baseH, UInt8(min(127, spInt)))
@@ -290,8 +290,7 @@ struct Band9FaceCompiler {
             let dateUIFont = CustomFontManager.uiFont(for: dateFont, size: dateFontSize, weight: .medium)
             let dm = digitMetrics(font: dateUIFont, scaleX: sx, scaleY: sy, letterSpacing: sp, strokeWidth: sw)
             let slashNatural = measureTextSize("/", font: dateUIFont)
-            let slashPad = Int((sw * 2).rounded(.up))
-            let slashW = max(4, Int((slashNatural.width * sx).rounded(.up)) + slashPad)
+            let slashW = max(4, Int((slashNatural.width * sx).rounded(.up)))
             let dateColor = config.color(for: .date, fallback: UIColor(white: 0.88, alpha: 1))
             let dateFrames = try (0...9).map {
                 try renderTextImage("\($0)", width: dm.width, height: dm.height, fontSize: dateFontSize, weight: .medium, color: dateColor, fontKey: dateFont, scaleX: sx, scaleY: sy, strokeColor: sc, strokeWidth: sw)
@@ -393,7 +392,7 @@ struct Band9FaceCompiler {
             let batUIFont = CustomFontManager.uiFont(for: fKey, size: batFontSize, weight: .semibold)
             let bm = digitMetrics(font: batUIFont, scaleX: sx, scaleY: sy, letterSpacing: sp, strokeWidth: sw)
             let pctNatural = measureTextSize("%", font: batUIFont)
-            let pctW = max(7, Int((pctNatural.width * sx).rounded(.up)) + Int((sw * 2).rounded(.up)))
+            let pctW = max(7, Int((pctNatural.width * sx).rounded(.up)))
             let textColor = config.color(for: .battery, fallback: .white)
 
             let numFrames = try (0...9).map {
