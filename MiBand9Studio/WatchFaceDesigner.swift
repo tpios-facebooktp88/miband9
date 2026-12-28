@@ -187,6 +187,11 @@ private struct PersistedFaceDesign: Codable {
     var widgetScales: [String: Double]
     var widgetColors: [String: CodableColor]
     var widgetFonts: [String: String]
+    var widgetLetterSpacings: [String: Double]?
+    var widgetScaleX: [String: Double]?
+    var widgetScaleY: [String: Double]?
+    var widgetStrokeWidths: [String: Double]?
+    var widgetStrokeColors: [String: CodableColor]?
 }
 
 @MainActor
@@ -219,7 +224,7 @@ final class FaceSettings: ObservableObject {
     @Published var backgroundOffsetX = 0.0
     @Published var backgroundOffsetY = 0.0
 
-    // Tùy chỉnh từng chức năng: Vị trí, Thu phóng, Màu sắc, Font chữ
+    // Tùy chỉnh từng chức năng: Vị trí, Thu phóng, Khoảng cách, Cao/Dài, Viền, Màu sắc, Font chữ
     @Published var selectedWidget: WatchWidgetKind = .hour
     @Published var isDragLocked = false
     @Published var positions: [WatchWidgetKind: CGPoint] = Dictionary(
@@ -228,6 +233,11 @@ final class FaceSettings: ObservableObject {
     @Published var widgetScales: [WatchWidgetKind: Double] = [:]
     @Published var widgetColors: [WatchWidgetKind: CodableColor] = [:]
     @Published var widgetFonts: [WatchWidgetKind: String] = [:]
+    @Published var widgetLetterSpacings: [WatchWidgetKind: Double] = [:]
+    @Published var widgetScaleX: [WatchWidgetKind: Double] = [:]
+    @Published var widgetScaleY: [WatchWidgetKind: Double] = [:]
+    @Published var widgetStrokeWidths: [WatchWidgetKind: Double] = [:]
+    @Published var widgetStrokeColors: [WatchWidgetKind: CodableColor] = [:]
 
     // Xem trước file .bin / .face từ iPhone
     @Published var importedBinPreview: ParsedWatchFace?
@@ -317,6 +327,46 @@ final class FaceSettings: ObservableObject {
         }
     }
 
+    func letterSpacing(for kind: WatchWidgetKind) -> Double {
+        widgetLetterSpacings[kind] ?? 0.0
+    }
+
+    func setLetterSpacing(_ spacing: Double, for kind: WatchWidgetKind) {
+        widgetLetterSpacings[kind] = min(max(spacing, -8.0), 16.0)
+    }
+
+    func scaleX(for kind: WatchWidgetKind) -> Double {
+        widgetScaleX[kind] ?? 1.0
+    }
+
+    func setScaleX(_ val: Double, for kind: WatchWidgetKind) {
+        widgetScaleX[kind] = min(max(val, 0.5), 2.0)
+    }
+
+    func scaleY(for kind: WatchWidgetKind) -> Double {
+        widgetScaleY[kind] ?? 1.0
+    }
+
+    func setScaleY(_ val: Double, for kind: WatchWidgetKind) {
+        widgetScaleY[kind] = min(max(val, 0.5), 2.0)
+    }
+
+    func strokeWidth(for kind: WatchWidgetKind) -> Double {
+        widgetStrokeWidths[kind] ?? 0.0
+    }
+
+    func setStrokeWidth(_ width: Double, for kind: WatchWidgetKind) {
+        widgetStrokeWidths[kind] = min(max(width, 0.0), 5.0)
+    }
+
+    func strokeColor(for kind: WatchWidgetKind) -> Color {
+        widgetStrokeColors[kind]?.swiftUIColor ?? .black
+    }
+
+    func setStrokeColor(_ color: Color, for kind: WatchWidgetKind) {
+        widgetStrokeColors[kind] = CodableColor(color: color)
+    }
+
     func fontKey(for kind: WatchWidgetKind) -> String {
         widgetFonts[kind] ?? "system-rounded"
     }
@@ -339,6 +389,16 @@ final class FaceSettings: ObservableObject {
 
     func resetPosition(for kind: WatchWidgetKind) {
         positions[kind] = kind.defaultPosition
+    }
+
+    func resetStyle(for kind: WatchWidgetKind) {
+        positions[kind] = kind.defaultPosition
+        widgetScales[kind] = 1.0
+        widgetLetterSpacings[kind] = 0.0
+        widgetScaleX[kind] = 1.0
+        widgetScaleY[kind] = 1.0
+        widgetStrokeWidths[kind] = 0.0
+        widgetStrokeColors.removeValue(forKey: kind)
     }
 
     func resetBackgroundTransform() {
@@ -381,6 +441,11 @@ final class FaceSettings: ObservableObject {
         let scaleMap = Dictionary(uniqueKeysWithValues: widgetScales.map { ($0.key.rawValue, $0.value) })
         let colorMap = Dictionary(uniqueKeysWithValues: widgetColors.map { ($0.key.rawValue, $0.value) })
         let fontMap = Dictionary(uniqueKeysWithValues: widgetFonts.map { ($0.key.rawValue, $0.value) })
+        let spacingMap = Dictionary(uniqueKeysWithValues: widgetLetterSpacings.map { ($0.key.rawValue, $0.value) })
+        let scaleXMap = Dictionary(uniqueKeysWithValues: widgetScaleX.map { ($0.key.rawValue, $0.value) })
+        let scaleYMap = Dictionary(uniqueKeysWithValues: widgetScaleY.map { ($0.key.rawValue, $0.value) })
+        let strokeWMap = Dictionary(uniqueKeysWithValues: widgetStrokeWidths.map { ($0.key.rawValue, $0.value) })
+        let strokeCMap = Dictionary(uniqueKeysWithValues: widgetStrokeColors.map { ($0.key.rawValue, $0.value) })
 
         let payload = PersistedFaceDesign(
             showSeconds: showSeconds,
@@ -407,7 +472,12 @@ final class FaceSettings: ObservableObject {
             positions: posMap,
             widgetScales: scaleMap,
             widgetColors: colorMap,
-            widgetFonts: fontMap
+            widgetFonts: fontMap,
+            widgetLetterSpacings: spacingMap,
+            widgetScaleX: scaleXMap,
+            widgetScaleY: scaleYMap,
+            widgetStrokeWidths: strokeWMap,
+            widgetStrokeColors: strokeCMap
         )
         if let data = try? JSONEncoder().encode(payload) {
             try? data.write(to: settingsURL, options: .atomic)
@@ -468,6 +538,31 @@ final class FaceSettings: ObservableObject {
         for (raw, fKey) in saved.widgetFonts {
             if let kind = WatchWidgetKind(rawValue: raw) {
                 widgetFonts[kind] = fKey
+            }
+        }
+        for (raw, val) in saved.widgetLetterSpacings ?? [:] {
+            if let kind = WatchWidgetKind(rawValue: raw) {
+                widgetLetterSpacings[kind] = val
+            }
+        }
+        for (raw, val) in saved.widgetScaleX ?? [:] {
+            if let kind = WatchWidgetKind(rawValue: raw) {
+                widgetScaleX[kind] = val
+            }
+        }
+        for (raw, val) in saved.widgetScaleY ?? [:] {
+            if let kind = WatchWidgetKind(rawValue: raw) {
+                widgetScaleY[kind] = val
+            }
+        }
+        for (raw, val) in saved.widgetStrokeWidths ?? [:] {
+            if let kind = WatchWidgetKind(rawValue: raw) {
+                widgetStrokeWidths[kind] = val
+            }
+        }
+        for (raw, col) in saved.widgetStrokeColors ?? [:] {
+            if let kind = WatchWidgetKind(rawValue: raw) {
+                widgetStrokeColors[kind] = col
             }
         }
     }
@@ -859,6 +954,62 @@ struct WatchFaceStudioPanel: View {
                 .tint(settings.accent)
             }
 
+            // Khoảng cách chữ, Cao / Thấp, Dài / Ngắn
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Text("Khoảng cách chữ").font(.caption2)
+                    Spacer()
+                    Text("\(settings.letterSpacing(for: kind), specifier: "%.1f")px")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Slider(
+                    value: Binding(
+                        get: { settings.letterSpacing(for: kind) },
+                        set: { settings.setLetterSpacing($0, for: kind) }
+                    ),
+                    in: -8.0...16.0,
+                    step: 0.5
+                )
+                .tint(settings.accent)
+
+                HStack {
+                    Text("Cao / Thấp").font(.caption2)
+                    Spacer()
+                    Text("\(Int(settings.scaleY(for: kind) * 100))%")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Slider(
+                    value: Binding(
+                        get: { settings.scaleY(for: kind) },
+                        set: { settings.setScaleY($0, for: kind) }
+                    ),
+                    in: 0.5...2.0,
+                    step: 0.05
+                )
+                .tint(settings.accent)
+
+                HStack {
+                    Text("Dài / Ngắn").font(.caption2)
+                    Spacer()
+                    Text("\(Int(settings.scaleX(for: kind) * 100))%")
+                        .font(.caption2.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                }
+                Slider(
+                    value: Binding(
+                        get: { settings.scaleX(for: kind) },
+                        set: { settings.setScaleX($0, for: kind) }
+                    ),
+                    in: 0.5...2.0,
+                    step: 0.05
+                )
+                .tint(settings.accent)
+            }
+
+            Divider()
+
             // Đổi màu từng chức năng
             HStack {
                 ColorPicker(
@@ -880,10 +1031,53 @@ struct WatchFaceStudioPanel: View {
                 }
             }
 
+            // Viền chữ & màu viền
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle(
+                    "Viền chữ",
+                    isOn: Binding(
+                        get: { settings.strokeWidth(for: kind) > 0 },
+                        set: { enabled in
+                            settings.setStrokeWidth(enabled ? max(1.5, settings.strokeWidth(for: kind)) : 0.0, for: kind)
+                        }
+                    )
+                )
+                .font(.caption)
+                .tint(settings.accent)
+
+                if settings.strokeWidth(for: kind) > 0 {
+                    ColorPicker(
+                        "Màu viền",
+                        selection: Binding(
+                            get: { settings.strokeColor(for: kind) },
+                            set: { settings.setStrokeColor($0, for: kind) }
+                        ),
+                        supportsOpacity: false
+                    )
+                    .font(.caption)
+
+                    HStack {
+                        Text("Độ dày viền").font(.caption2)
+                        Spacer()
+                        Text("\(settings.strokeWidth(for: kind), specifier: "%.1f")px")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(
+                        value: Binding(
+                            get: { settings.strokeWidth(for: kind) },
+                            set: { settings.setStrokeWidth($0, for: kind) }
+                        ),
+                        in: 0.5...5.0,
+                        step: 0.5
+                    )
+                    .tint(settings.accent)
+                }
+            }
+
             HStack(spacing: 6) {
                 Button("Đặt lại mục") {
-                    settings.resetPosition(for: kind)
-                    settings.setScale(1.0, for: kind)
+                    settings.resetStyle(for: kind)
                 }
                 .buttonStyle(.bordered)
                 .controlSize(.mini)
@@ -1119,14 +1313,14 @@ struct InteractiveWatchFacePreview: View {
                     settings.backgroundColor
                 }
 
-                // Các thành phần kéo thả, thu phóng, đổi màu, đổi font
-                draggableWidget(.bluetooth) { color, fKey, wScale in
+                // Các thành phần kéo thả, thu phóng, khoảng cách, kéo dãn, viền chữ, đổi màu, đổi font
+                draggableWidget(.bluetooth) { color, fKey, wScale, _ in
                     Image(systemName: "dot.radiowaves.left.and.right")
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * wScale, weight: .semibold))
                         .foregroundStyle(color)
                 }
 
-                draggableWidget(.battery) { color, fKey, wScale in
+                draggableWidget(.battery) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "battery.75")
                             .font(.system(size: 8 * wScale))
@@ -1134,61 +1328,71 @@ struct InteractiveWatchFacePreview: View {
                         Text("86%")
                             .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * wScale, weight: .semibold))
                             .monospacedDigit()
+                            .kerning(spacing)
                             .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.weekday) { color, fKey, wScale in
+                draggableWidget(.weekday) { color, fKey, wScale, spacing in
                     let wdIndex = Calendar.current.component(.weekday, from: date) // 1 = CN, 2 = Thứ 2...
                     let vnWeekdays = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"]
                     let wdText = vnWeekdays[(wdIndex - 1) % 7]
                     Text(wdText)
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                        .kerning(spacing)
                         .foregroundStyle(color)
                 }
 
-                draggableWidget(.hour) { color, fKey, wScale in
+                draggableWidget(.hour) { color, fKey, wScale, spacing in
                     Text(date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted))))
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 32 * settings.timeScale * wScale, weight: .light))
                         .monospacedDigit()
+                        .kerning(spacing)
                         .foregroundStyle(color)
                 }
 
-                draggableWidget(.ampm) { color, fKey, wScale in
+                draggableWidget(.ampm) { color, fKey, wScale, spacing in
                     let hour = Calendar.current.component(.hour, from: date)
                     Text(hour < 12 ? "AM" : "PM")
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 7.5 * wScale, weight: .bold))
+                        .kerning(spacing)
                         .foregroundStyle(color)
                 }
 
-                draggableWidget(.minute) { color, fKey, wScale in
+                draggableWidget(.minute) { color, fKey, wScale, spacing in
                     Text(date.formatted(.dateTime.minute(.twoDigits)))
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 32 * settings.timeScale * wScale, weight: .light))
                         .monospacedDigit()
+                        .kerning(spacing)
                         .foregroundStyle(color)
                 }
 
-                draggableWidget(.seconds) { color, fKey, wScale in
+                draggableWidget(.seconds) { color, fKey, wScale, spacing in
                     Text(date.formatted(.dateTime.second(.twoDigits)))
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 12 * wScale, weight: .medium))
                         .monospacedDigit()
+                        .kerning(spacing)
                         .foregroundStyle(color)
                 }
 
-                draggableWidget(.date) { color, fKey, wScale in
-                    Text(date.formatted(.dateTime.day(.twoDigits).month(.twoDigits)))
+                draggableWidget(.date) { color, fKey, wScale, spacing in
+                    let comps = Calendar.current.dateComponents([.day, .month], from: date)
+                    let dateStr = String(format: "%02d/%02d", comps.day ?? 1, comps.month ?? 1)
+                    Text(dateStr)
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 9.5 * wScale, weight: .medium))
                         .monospacedDigit()
+                        .kerning(spacing)
                         .foregroundStyle(color)
                 }
 
-                draggableWidget(.lunarDate) { color, fKey, wScale in
+                draggableWidget(.lunarDate) { color, fKey, wScale, spacing in
                     Text(VietnameseLunarCalendar.shortString(for: date))
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                        .kerning(spacing)
                         .foregroundStyle(color)
                 }
 
-                draggableWidget(.steps) { color, fKey, wScale in
+                draggableWidget(.steps) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "figure.walk")
                             .font(.system(size: 7.5 * wScale))
@@ -1196,11 +1400,12 @@ struct InteractiveWatchFacePreview: View {
                         Text("6842")
                             .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
+                            .kerning(spacing)
                             .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.heartRate) { color, fKey, wScale in
+                draggableWidget(.heartRate) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "heart.fill")
                             .font(.system(size: 7.5 * wScale))
@@ -1208,11 +1413,12 @@ struct InteractiveWatchFacePreview: View {
                         Text("74")
                             .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
+                            .kerning(spacing)
                             .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.calories) { color, fKey, wScale in
+                draggableWidget(.calories) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "flame.fill")
                             .font(.system(size: 7.5 * wScale))
@@ -1220,11 +1426,12 @@ struct InteractiveWatchFacePreview: View {
                         Text("248")
                             .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
+                            .kerning(spacing)
                             .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.distance) { color, fKey, wScale in
+                draggableWidget(.distance) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "location.north.line")
                             .font(.system(size: 7.5 * wScale))
@@ -1232,11 +1439,12 @@ struct InteractiveWatchFacePreview: View {
                         Text("4.6km")
                             .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * wScale, weight: .semibold))
                             .monospacedDigit()
+                            .kerning(spacing)
                             .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.standing) { color, fKey, wScale in
+                draggableWidget(.standing) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "figure.stand")
                             .font(.system(size: 7.5 * wScale))
@@ -1244,11 +1452,12 @@ struct InteractiveWatchFacePreview: View {
                         Text("8/12")
                             .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
+                            .kerning(spacing)
                             .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.weather) { color, fKey, wScale in
+                draggableWidget(.weather) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "cloud.sun.fill")
                             .font(.system(size: 7.5 * wScale))
@@ -1256,16 +1465,17 @@ struct InteractiveWatchFacePreview: View {
                         Text("28°")
                             .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
                             .monospacedDigit()
+                            .kerning(spacing)
                             .foregroundStyle(color)
                     }
                 }
 
-                draggableWidget(.brandBadge) { color, fKey, wScale in
+                draggableWidget(.brandBadge) { color, fKey, wScale, spacing in
                     HStack(spacing: 3) {
                         Circle().fill(settings.accent).frame(width: 3.5 * wScale, height: 3.5 * wScale)
                         Text("MI BAND 9")
                             .font(CustomFontManager.swiftUIFont(for: fKey, size: 5.5 * wScale, weight: .semibold))
-                            .tracking(1.2)
+                            .tracking(1.2 + spacing)
                             .foregroundStyle(color)
                     }
                 }
@@ -1278,7 +1488,7 @@ struct InteractiveWatchFacePreview: View {
     @ViewBuilder
     private func draggableWidget<Content: View>(
         _ kind: WatchWidgetKind,
-        @ViewBuilder content: (Color, String, CGFloat) -> Content
+        @ViewBuilder content: (Color, String, CGFloat, CGFloat) -> Content
     ) -> some View {
         if settings.isVisible(kind) {
             let pos = settings.position(for: kind)
@@ -1286,22 +1496,42 @@ struct InteractiveWatchFacePreview: View {
             let color = settings.resolvedColor(for: kind)
             let fKey = settings.fontKey(for: kind)
             let wScale = CGFloat(settings.scale(for: kind))
+            let spacing = CGFloat(settings.letterSpacing(for: kind)) * scale
+            let sx = CGFloat(settings.scaleX(for: kind))
+            let sy = CGFloat(settings.scaleY(for: kind))
+            let strokeW = CGFloat(settings.strokeWidth(for: kind)) * scale
+            let strokeColor = settings.strokeColor(for: kind)
 
-            content(color, fKey, wScale)
-                .padding(.horizontal, 3)
-                .padding(.vertical, 1.5)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 4)
-                        .stroke(
-                            isSelected ? settings.accent : Color.clear,
-                            style: StrokeStyle(lineWidth: 0.9, dash: [2.5, 2])
-                        )
-                )
-                .contentShape(Rectangle())
-                .position(x: pos.x * scale, y: pos.y * scale)
-                .onTapGesture {
-                    settings.selectedWidget = kind
+            ZStack {
+                if strokeW > 0.05 {
+                    let r = strokeW
+                    let d = r * 0.7071
+                    content(strokeColor, fKey, wScale, spacing).offset(x: r, y: 0)
+                    content(strokeColor, fKey, wScale, spacing).offset(x: -r, y: 0)
+                    content(strokeColor, fKey, wScale, spacing).offset(x: 0, y: r)
+                    content(strokeColor, fKey, wScale, spacing).offset(x: 0, y: -r)
+                    content(strokeColor, fKey, wScale, spacing).offset(x: d, y: d)
+                    content(strokeColor, fKey, wScale, spacing).offset(x: -d, y: d)
+                    content(strokeColor, fKey, wScale, spacing).offset(x: d, y: -d)
+                    content(strokeColor, fKey, wScale, spacing).offset(x: -d, y: -d)
                 }
+                content(color, fKey, wScale, spacing)
+            }
+            .scaleEffect(x: sx, y: sy)
+            .padding(.horizontal, 3)
+            .padding(.vertical, 1.5)
+            .overlay(
+                RoundedRectangle(cornerRadius: 4)
+                    .stroke(
+                        isSelected ? settings.accent : Color.clear,
+                        style: StrokeStyle(lineWidth: 0.9, dash: [2.5, 2])
+                    )
+            )
+            .contentShape(Rectangle())
+            .position(x: pos.x * scale, y: pos.y * scale)
+            .onTapGesture {
+                settings.selectedWidget = kind
+            }
                 .gesture(
                     DragGesture(minimumDistance: 1)
                         .onChanged { value in

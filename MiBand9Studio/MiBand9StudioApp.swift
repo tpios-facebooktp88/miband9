@@ -513,6 +513,7 @@ struct StudioView: View {
 
     private func compileCurrentDesign() throws -> Data {
         let uiColors = settings.widgetColors.mapValues { $0.uiColor }
+        let uiStrokeColors = settings.widgetStrokeColors.mapValues { $0.uiColor }
         let config = Band9FaceCompiler.DesignConfig(
             faceId: faceId,
             title: faceTitle,
@@ -541,7 +542,12 @@ struct StudioView: View {
             positions: settings.positions,
             widgetScales: settings.widgetScales,
             widgetColors: uiColors,
-            widgetFonts: settings.widgetFonts
+            widgetFonts: settings.widgetFonts,
+            widgetLetterSpacings: settings.widgetLetterSpacings,
+            widgetScaleX: settings.widgetScaleX,
+            widgetScaleY: settings.widgetScaleY,
+            widgetStrokeWidths: settings.widgetStrokeWidths,
+            widgetStrokeColors: uiStrokeColors
         )
         return try Band9FaceCompiler.compile(config: config)
     }
