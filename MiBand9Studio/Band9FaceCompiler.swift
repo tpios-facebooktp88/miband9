@@ -392,12 +392,10 @@ struct Band9FaceCompiler {
             let batFontSize = 11.6 * s
             let batUIFont = CustomFontManager.uiFont(for: fKey, size: batFontSize, weight: .semibold)
             let bm = digitMetrics(font: batUIFont, scaleX: sx, scaleY: sy, letterSpacing: sp, strokeWidth: sw)
-            let iconW = max(14, Int((18 * s * sx).rounded(.up)))
             let pctNatural = measureTextSize("%", font: batUIFont)
             let pctW = max(7, Int((pctNatural.width * sx).rounded(.up)) + Int((sw * 2).rounded(.up)))
             let textColor = config.color(for: .battery, fallback: .white)
 
-            let iconData = try renderBatteryIconImage(width: iconW, height: bm.height, color: .systemGreen)
             let numFrames = try (0...9).map {
                 try renderTextImage("\($0)", width: bm.width, height: bm.height, fontSize: batFontSize, weight: .semibold, color: textColor, fontKey: fKey, scaleX: sx, scaleY: sy, strokeColor: sc, strokeWidth: sw)
             }
@@ -405,18 +403,17 @@ struct Band9FaceCompiler {
 
             let c = config.center(for: .battery)
             let numTotalW = bm.width * 3 + Int(bm.spacing) * 2
-            let totalW = iconW + numTotalW + pctW
+            let totalW = numTotalW + pctW
             let startX = Int(c.x.rounded()) - totalW / 2
             let topY = Int16(Int(c.y.rounded()) - bm.height / 2)
 
-            widgets.append(CompiledWidget(kind: .image(iconData), x: Int16(startX), y: topY, glyphWidth: iconW))
             widgets.append(CompiledWidget(
                 kind: .number(valueSrc: 0x0841, digits: 3, alignment: 2, blanking: 1, spacing: bm.spacing, frames: numFrames),
-                x: Int16(startX + iconW),
+                x: Int16(startX),
                 y: topY,
                 glyphWidth: bm.width
             ))
-            widgets.append(CompiledWidget(kind: .image(pctData), x: Int16(startX + iconW + numTotalW), y: topY, glyphWidth: pctW))
+            widgets.append(CompiledWidget(kind: .image(pctData), x: Int16(startX + numTotalW), y: topY, glyphWidth: pctW))
         }
         if config.showSteps {
             try addMetric(kind: .steps, valueSrc: 0x0821, digits: 5, label: "STP", badgeColor: config.accent)
@@ -940,8 +937,6 @@ struct Band9FaceCompiler {
         paragraph: NSParagraphStyle
     ) {
         if strokeWidth > 0.05 {
-            let r = strokeWidth
-            let d = r * 0.7071
             var strokeAttrs: [NSAttributedString.Key: Any] = [
                 .font: font,
                 .foregroundColor: strokeColor,
@@ -949,11 +944,11 @@ struct Band9FaceCompiler {
             ]
             if abs(kern) > 0.01 { strokeAttrs[.kern] = kern }
             let strokeStr = NSAttributedString(string: text, attributes: strokeAttrs)
-            let offsets: [(CGFloat, CGFloat)] = [
-                (r, 0), (-r, 0), (0, r), (0, -r),
-                (d, d), (-d, d), (d, -d), (-d, -d)
-            ]
-            for (dx, dy) in offsets {
+            let steps = strokeWidth > 2.0 ? 16 : 8
+            for idx in 0..<steps {
+                let angle = (Double(idx) / Double(steps)) * (.pi * 2)
+                let dx = strokeWidth * CGFloat(cos(angle))
+                let dy = strokeWidth * CGFloat(sin(angle))
                 strokeStr.draw(in: rect.offsetBy(dx: dx, dy: dy))
             }
         }
@@ -1142,24 +1137,7 @@ struct Band9FaceCompiler {
                 )
             }
 
-            if config.showBattery {
-                let s = config.scale(for: .battery)
-                let c = config.center(for: .battery)
-                let textColor = config.color(for: .battery, fallback: .white)
-                let font = CustomFontManager.uiFont(for: config.fontKey(for: .battery), size: 12 * s, weight: .semibold)
-                let symCfg = UIImage.SymbolConfiguration(pointSize: 12 * s, weight: .semibold)
-                let sym = UIImage(systemName: "battery.75", withConfiguration: symCfg)?.withTintColor(.systemGreen, renderingMode: .alwaysOriginal)
-                let textAttr = NSAttributedString(string: "86%", attributes: [.font: font, .foregroundColor: textColor])
-                let textSize = textAttr.size()
-                let iconSize = sym?.size ?? .zero
-                let gap: CGFloat = 2 * s
-                let totalW = iconSize.width + gap + textSize.width
-                let startX = c.x - totalW / 2
-                if let sym {
-                    sym.draw(in: CGRect(x: startX, y: c.y - iconSize.height / 2, width: iconSize.width, height: iconSize.height))
-                }
-                textAttr.draw(at: CGPoint(x: startX + iconSize.width + gap, y: c.y - textSize.height / 2))
-            }
+            if config.showBattery { drawMetric("86%", kind: .battery, fallback: .white) }
             if config.showSteps { drawMetric("STP 6842", kind: .steps, fallback: .white) }
             if config.showHeartRate { drawMetric("HR 74", kind: .heartRate, fallback: .systemRed) }
             if config.showCalories { drawMetric("CAL 248", kind: .calories, fallback: .systemOrange) }

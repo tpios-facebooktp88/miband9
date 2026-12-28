@@ -283,7 +283,7 @@ final class FaceSettings: ObservableObject {
     }
 
     func setScale(_ scale: Double, for kind: WatchWidgetKind) {
-        widgetScales[kind] = min(max(scale, 0.5), 2.2)
+        widgetScales[kind] = min(max(scale, 0.5), 3.0)
     }
 
     func customColor(for kind: WatchWidgetKind) -> Color? {
@@ -356,7 +356,7 @@ final class FaceSettings: ObservableObject {
     }
 
     func setStrokeWidth(_ width: Double, for kind: WatchWidgetKind) {
-        widgetStrokeWidths[kind] = min(max(width, 0.0), 5.0)
+        widgetStrokeWidths[kind] = min(max(width, 0.0), 10.0)
     }
 
     func strokeColor(for kind: WatchWidgetKind) -> Color {
@@ -948,7 +948,7 @@ struct WatchFaceStudioPanel: View {
                         get: { settings.scale(for: kind) },
                         set: { settings.setScale($0, for: kind) }
                     ),
-                    in: 0.5...2.2,
+                    in: 0.5...3.0,
                     step: 0.05
                 )
                 .tint(settings.accent)
@@ -1068,7 +1068,7 @@ struct WatchFaceStudioPanel: View {
                             get: { settings.strokeWidth(for: kind) },
                             set: { settings.setStrokeWidth($0, for: kind) }
                         ),
-                        in: 0.5...5.0,
+                        in: 0.5...10.0,
                         step: 0.5
                     )
                     .tint(settings.accent)
@@ -1191,10 +1191,10 @@ struct WatchFaceStudioPanel: View {
 
     private var rightWatchPreviewColumn: some View {
         let selectedPos = settings.position(for: settings.selectedWidget)
-        let previewW: CGFloat = 132
-        let previewH: CGFloat = 337
+        let previewW: CGFloat = 116
+        let previewH: CGFloat = 296
         let screenCornerRadius: CGFloat = previewW / 2
-        let bezelCornerRadius: CGFloat = (previewW + 8) / 2
+        let bezelCornerRadius: CGFloat = (previewW + 5) / 2
         return VStack(spacing: 6) {
             ZStack {
                 if let binFace = settings.importedBinPreview {
@@ -1208,16 +1208,16 @@ struct WatchFaceStudioPanel: View {
                         .frame(width: previewW, height: previewH)
                 }
             }
-            .padding(4)
+            .padding(2.5)
             .background(
                 RoundedRectangle(cornerRadius: bezelCornerRadius, style: .continuous)
                     .fill(Color(white: 0.14))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: bezelCornerRadius, style: .continuous)
-                    .stroke(Color.white.opacity(0.22), lineWidth: 1.2)
+                    .stroke(Color.white.opacity(0.22), lineWidth: 1.0)
             )
-            .shadow(color: .black.opacity(0.35), radius: 10, y: 5)
+            .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
 
             if let binFace = settings.importedBinPreview {
                 VStack(spacing: 3) {
@@ -1275,7 +1275,7 @@ struct WatchFaceStudioPanel: View {
                 }
             }
         }
-        .frame(width: 144)
+        .frame(width: 126)
         .clipped()
         .contentShape(Rectangle())
     }
@@ -1285,10 +1285,11 @@ struct InteractiveWatchFacePreview: View {
     @ObservedObject var settings: FaceSettings
     @State private var dragStartPositions: [WatchWidgetKind: CGPoint] = [:]
 
-    private let screenWidth: CGFloat = 132
-    private let screenHeight: CGFloat = 337
+    private let screenWidth: CGFloat = 116
+    private let screenHeight: CGFloat = 296
 
     private var scale: CGFloat { screenWidth / 192.0 }
+    private var fontScale: CGFloat { screenWidth / 132.0 }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
@@ -1316,21 +1317,16 @@ struct InteractiveWatchFacePreview: View {
                 // Các thành phần kéo thả, thu phóng, khoảng cách, kéo dãn, viền chữ, đổi màu, đổi font
                 draggableWidget(.bluetooth) { color, fKey, wScale, _ in
                     Image(systemName: "dot.radiowaves.left.and.right")
-                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * wScale, weight: .semibold))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * fontScale * wScale, weight: .semibold))
                         .foregroundStyle(color)
                 }
 
                 draggableWidget(.battery) { color, fKey, wScale, spacing in
-                    HStack(spacing: 2) {
-                        Image(systemName: "battery.75")
-                            .font(.system(size: 8 * wScale))
-                            .foregroundStyle(.green)
-                        Text("86%")
-                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * wScale, weight: .semibold))
-                            .monospacedDigit()
-                            .kerning(spacing)
-                            .foregroundStyle(color)
-                    }
+                    Text("86%")
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * fontScale * wScale, weight: .semibold))
+                        .monospacedDigit()
+                        .kerning(spacing)
+                        .foregroundStyle(color)
                 }
 
                 draggableWidget(.weekday) { color, fKey, wScale, spacing in
@@ -1338,14 +1334,14 @@ struct InteractiveWatchFacePreview: View {
                     let vnWeekdays = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"]
                     let wdText = vnWeekdays[(wdIndex - 1) % 7]
                     Text(wdText)
-                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * fontScale * wScale, weight: .semibold))
                         .kerning(spacing)
                         .foregroundStyle(color)
                 }
 
                 draggableWidget(.hour) { color, fKey, wScale, spacing in
                     Text(date.formatted(.dateTime.hour(.twoDigits(amPM: .omitted))))
-                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 32 * settings.timeScale * wScale, weight: .light))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 32 * fontScale * settings.timeScale * wScale, weight: .light))
                         .monospacedDigit()
                         .kerning(spacing)
                         .foregroundStyle(color)
@@ -1354,14 +1350,14 @@ struct InteractiveWatchFacePreview: View {
                 draggableWidget(.ampm) { color, fKey, wScale, spacing in
                     let hour = Calendar.current.component(.hour, from: date)
                     Text(hour < 12 ? "AM" : "PM")
-                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 7.5 * wScale, weight: .bold))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 7.5 * fontScale * wScale, weight: .bold))
                         .kerning(spacing)
                         .foregroundStyle(color)
                 }
 
                 draggableWidget(.minute) { color, fKey, wScale, spacing in
                     Text(date.formatted(.dateTime.minute(.twoDigits)))
-                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 32 * settings.timeScale * wScale, weight: .light))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 32 * fontScale * settings.timeScale * wScale, weight: .light))
                         .monospacedDigit()
                         .kerning(spacing)
                         .foregroundStyle(color)
@@ -1369,7 +1365,7 @@ struct InteractiveWatchFacePreview: View {
 
                 draggableWidget(.seconds) { color, fKey, wScale, spacing in
                     Text(date.formatted(.dateTime.second(.twoDigits)))
-                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 12 * wScale, weight: .medium))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 12 * fontScale * wScale, weight: .medium))
                         .monospacedDigit()
                         .kerning(spacing)
                         .foregroundStyle(color)
@@ -1379,7 +1375,7 @@ struct InteractiveWatchFacePreview: View {
                     let comps = Calendar.current.dateComponents([.day, .month], from: date)
                     let dateStr = String(format: "%02d/%02d", comps.day ?? 1, comps.month ?? 1)
                     Text(dateStr)
-                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 9.5 * wScale, weight: .medium))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 9.5 * fontScale * wScale, weight: .medium))
                         .monospacedDigit()
                         .kerning(spacing)
                         .foregroundStyle(color)
@@ -1387,7 +1383,7 @@ struct InteractiveWatchFacePreview: View {
 
                 draggableWidget(.lunarDate) { color, fKey, wScale, spacing in
                     Text(VietnameseLunarCalendar.shortString(for: date))
-                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                        .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * fontScale * wScale, weight: .semibold))
                         .kerning(spacing)
                         .foregroundStyle(color)
                 }
@@ -1395,10 +1391,10 @@ struct InteractiveWatchFacePreview: View {
                 draggableWidget(.steps) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "figure.walk")
-                            .font(.system(size: 7.5 * wScale))
+                            .font(.system(size: 7.5 * fontScale * wScale))
                             .foregroundStyle(settings.accent)
                         Text("6842")
-                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * fontScale * wScale, weight: .semibold))
                             .monospacedDigit()
                             .kerning(spacing)
                             .foregroundStyle(color)
@@ -1408,10 +1404,10 @@ struct InteractiveWatchFacePreview: View {
                 draggableWidget(.heartRate) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "heart.fill")
-                            .font(.system(size: 7.5 * wScale))
+                            .font(.system(size: 7.5 * fontScale * wScale))
                             .foregroundStyle(.red)
                         Text("74")
-                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * fontScale * wScale, weight: .semibold))
                             .monospacedDigit()
                             .kerning(spacing)
                             .foregroundStyle(color)
@@ -1421,10 +1417,10 @@ struct InteractiveWatchFacePreview: View {
                 draggableWidget(.calories) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "flame.fill")
-                            .font(.system(size: 7.5 * wScale))
+                            .font(.system(size: 7.5 * fontScale * wScale))
                             .foregroundStyle(.orange)
                         Text("248")
-                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * fontScale * wScale, weight: .semibold))
                             .monospacedDigit()
                             .kerning(spacing)
                             .foregroundStyle(color)
@@ -1434,10 +1430,10 @@ struct InteractiveWatchFacePreview: View {
                 draggableWidget(.distance) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "location.north.line")
-                            .font(.system(size: 7.5 * wScale))
+                            .font(.system(size: 7.5 * fontScale * wScale))
                             .foregroundStyle(.cyan)
                         Text("4.6km")
-                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * wScale, weight: .semibold))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8 * fontScale * wScale, weight: .semibold))
                             .monospacedDigit()
                             .kerning(spacing)
                             .foregroundStyle(color)
@@ -1447,10 +1443,10 @@ struct InteractiveWatchFacePreview: View {
                 draggableWidget(.standing) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "figure.stand")
-                            .font(.system(size: 7.5 * wScale))
+                            .font(.system(size: 7.5 * fontScale * wScale))
                             .foregroundStyle(.yellow)
                         Text("8/12")
-                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * fontScale * wScale, weight: .semibold))
                             .monospacedDigit()
                             .kerning(spacing)
                             .foregroundStyle(color)
@@ -1460,10 +1456,10 @@ struct InteractiveWatchFacePreview: View {
                 draggableWidget(.weather) { color, fKey, wScale, spacing in
                     HStack(spacing: 2) {
                         Image(systemName: "cloud.sun.fill")
-                            .font(.system(size: 7.5 * wScale))
+                            .font(.system(size: 7.5 * fontScale * wScale))
                             .foregroundStyle(.yellow)
                         Text("28°")
-                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * wScale, weight: .semibold))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * fontScale * wScale, weight: .semibold))
                             .monospacedDigit()
                             .kerning(spacing)
                             .foregroundStyle(color)
@@ -1472,9 +1468,9 @@ struct InteractiveWatchFacePreview: View {
 
                 draggableWidget(.brandBadge) { color, fKey, wScale, spacing in
                     HStack(spacing: 3) {
-                        Circle().fill(settings.accent).frame(width: 3.5 * wScale, height: 3.5 * wScale)
+                        Circle().fill(settings.accent).frame(width: 3.5 * fontScale * wScale, height: 3.5 * fontScale * wScale)
                         Text("MI BAND 9")
-                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 5.5 * wScale, weight: .semibold))
+                            .font(CustomFontManager.swiftUIFont(for: fKey, size: 5.5 * fontScale * wScale, weight: .semibold))
                             .tracking(1.2 + spacing)
                             .foregroundStyle(color)
                     }
@@ -1504,16 +1500,12 @@ struct InteractiveWatchFacePreview: View {
 
             ZStack {
                 if strokeW > 0.05 {
-                    let r = strokeW
-                    let d = r * 0.7071
-                    content(strokeColor, fKey, wScale, spacing).offset(x: r, y: 0)
-                    content(strokeColor, fKey, wScale, spacing).offset(x: -r, y: 0)
-                    content(strokeColor, fKey, wScale, spacing).offset(x: 0, y: r)
-                    content(strokeColor, fKey, wScale, spacing).offset(x: 0, y: -r)
-                    content(strokeColor, fKey, wScale, spacing).offset(x: d, y: d)
-                    content(strokeColor, fKey, wScale, spacing).offset(x: -d, y: d)
-                    content(strokeColor, fKey, wScale, spacing).offset(x: d, y: -d)
-                    content(strokeColor, fKey, wScale, spacing).offset(x: -d, y: -d)
+                    let steps = strokeW > 2.0 ? 16 : 8
+                    ForEach(0..<steps, id: \.self) { idx in
+                        let angle = (Double(idx) / Double(steps)) * (.pi * 2)
+                        content(strokeColor, fKey, wScale, spacing)
+                            .offset(x: strokeW * CGFloat(cos(angle)), y: strokeW * CGFloat(sin(angle)))
+                    }
                 }
                 content(color, fKey, wScale, spacing)
             }
