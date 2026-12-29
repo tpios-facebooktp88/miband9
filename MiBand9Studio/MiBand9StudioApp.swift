@@ -346,6 +346,21 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
     }
 }
 
+enum StudioTab: String, CaseIterable, Identifiable {
+    case design = "Thiết kế"
+    case install = "Cài đặt"
+    case connect = "Kết nối"
+
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .design: return "paintbrush.pointed.fill"
+        case .install: return "arrow.down.app.fill"
+        case .connect: return "dot.radiowaves.left.and.right"
+        }
+    }
+}
+
 struct StudioView: View {
     @StateObject private var settings = FaceSettings()
     @StateObject private var bluetooth = BandBLEManager()
@@ -353,6 +368,8 @@ struct StudioView: View {
     @AppStorage("xiaomi_device_id") private var deviceId = ""
     @AppStorage("face_title") private var faceTitle = "MiBand9 Studio"
     @AppStorage("face_id") private var faceId = Band9FaceCompiler.generateRandomFaceId()
+    @State private var selectedTab: StudioTab = .design
+    @Namespace private var dockNamespace
 
     enum ActivePicker: String, Identifiable {
         case faceFile
@@ -376,110 +393,223 @@ struct StudioView: View {
     @State private var manifestFeedback: String?
 
     var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 20) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("WATCH FACE STUDIO").font(.caption.bold()).tracking(1.5).foregroundStyle(.secondary)
-                        Text("Thiết kế & cài mặt đồng hồ").font(.title3.bold())
-                        Text("Xiaomi Smart Band 9 · BLE V2").font(.caption).foregroundStyle(.secondary)
-                    }.frame(maxWidth: .infinity, alignment: .leading)
+        ZStack(alignment: .bottom) {
+            LinearGradient(
+                colors: [
+                    Color(red: 0.05, green: 0.06, blue: 0.09),
+                    Color(red: 0.03, green: 0.04, blue: 0.06),
+                    Color.black
+                ],
+                startPoint: .topLeading,
+                endPoint: .bottomTrailing
+            )
+            .ignoresSafeArea()
 
-                    WatchFaceStudioPanel(
-                        settings: settings,
-                        onPickFontFile: { activePicker = .fontFile },
-                        onPickBinPreview: { activePicker = .binPreview },
-                        onInstallBinData: { data, name in
-                            installRawFaceData(data, fileName: name)
+            RadialGradient(
+                colors: [settings.accent.opacity(0.15), .clear],
+                center: .top,
+                startRadius: 20,
+                endRadius: 380
+            )
+            .ignoresSafeArea()
+
+            Group {
+                switch selectedTab {
+                case .design:
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 18) {
+                            StudioHeader(
+                                eyebrow: "MIBAND 9 STUDIO",
+                                title: "Thiết kế mặt đồng hồ",
+                                isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
+                                isConnected: bluetooth.isConnected,
+                                onTapStatus: {
+                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                                        selectedTab = .connect
+                                    }
+                                }
+                            )
+
+                            WatchFaceStudioPanel(
+                                settings: settings,
+                                onPickFontFile: { activePicker = .fontFile },
+                                onPickBinPreview: { activePicker = .binPreview },
+                                onInstallBinData: { data, name in
+                                    installRawFaceData(data, fileName: name)
+                                }
+                            )
+
+                            Color.clear.frame(height: 86)
                         }
-                    )
+                        .padding()
+                    }
+                    .transition(.opacity)
 
-                    WatchfaceInstallPanel(
-                        settings: settings,
-                        session: bluetooth.xiaomiSession,
-                        faceTitle: $faceTitle,
-                        faceId: $faceId,
-                        onInstallDesigned: installDesignedWatchface,
-                        onExportFace: exportDesignedWatchface,
-                        onImportFace: { activePicker = .faceFile }
-                    )
+                case .install:
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 18) {
+                            StudioHeader(
+                                eyebrow: "BIÊN DỊCH & CÀI ĐẶT",
+                                title: "Cài mặt đồng hồ",
+                                isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
+                                isConnected: bluetooth.isConnected,
+                                onTapStatus: {
+                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                                        selectedTab = .connect
+                                    }
+                                }
+                            )
 
-                    BluetoothConnectionPanel(
-                        manager: bluetooth,
-                        session: bluetooth.xiaomiSession,
-                        authKeyHex: $authKeyHex,
-                        deviceId: $deviceId,
-                        manifestFeedback: manifestFeedback,
-                        onPickManifest: { activePicker = .manifestFiles },
-                        onError: { showMessage($0) }
-                    )
-
-                    Text("MiBand 9 Studio · v0.4.0").font(.caption2).foregroundStyle(.tertiary)
-                }.padding()
-            }
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .principal) { Text("MiBand 9 Studio").font(.headline) } }
-            .alert("Thông báo", isPresented: $showAlert) {
-                Button("Đóng", role: .cancel) { }
-            } message: {
-                Text(alertMessage ?? "")
-            }
-            .sheet(item: $activePicker) { picker in
-                switch picker {
-                case .faceFile:
-                    DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: false) { urls in
-                        activePicker = nil
-                        if let url = urls.first {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                                handleImportedFile(.success(url))
+                            if !bluetooth.xiaomiSession.isAuthenticated {
+                                GlassCard {
+                                    HStack(spacing: 12) {
+                                        Image(systemName: "exclamationmark.shield.fill")
+                                            .font(.title2)
+                                            .foregroundStyle(.orange)
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text("Chưa xác thực Mi Band 9")
+                                                .font(.subheadline.bold())
+                                            Text("Kết nối Bluetooth và xác thực Auth Key ở tab Kết nối để cài trực tiếp lên vòng.")
+                                                .font(.caption2)
+                                                .foregroundStyle(.secondary)
+                                        }
+                                    }
+                                    Button {
+                                        withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                                            selectedTab = .connect
+                                        }
+                                    } label: {
+                                        Label("Mở tab Kết nối & Xác thực", systemImage: "arrow.right")
+                                            .frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.borderedProminent)
+                                    .tint(.orange)
+                                }
                             }
+
+                            WatchfaceInstallPanel(
+                                settings: settings,
+                                session: bluetooth.xiaomiSession,
+                                faceTitle: $faceTitle,
+                                faceId: $faceId,
+                                onInstallDesigned: installDesignedWatchface,
+                                onExportFace: exportDesignedWatchface,
+                                onImportFace: { activePicker = .faceFile }
+                            )
+
+                            InstalledWatchfacesCard(session: bluetooth.xiaomiSession)
+
+                            Color.clear.frame(height: 86)
                         }
-                    } onCancel: {
-                        activePicker = nil
+                        .padding()
                     }
-                case .manifestFiles:
-                    DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: true) { urls in
-                        activePicker = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                            handleManifestSelection(urls)
+                    .transition(.opacity)
+
+                case .connect:
+                    ScrollView(showsIndicators: false) {
+                        VStack(spacing: 18) {
+                            StudioHeader(
+                                eyebrow: "BLUETOOTH & XÁC THỰC",
+                                title: "Kết nối thiết bị",
+                                isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
+                                isConnected: bluetooth.isConnected,
+                                onTapStatus: nil
+                            )
+
+                            BluetoothConnectionPanel(
+                                manager: bluetooth,
+                                session: bluetooth.xiaomiSession,
+                                authKeyHex: $authKeyHex,
+                                deviceId: $deviceId,
+                                manifestFeedback: manifestFeedback,
+                                onPickManifest: { activePicker = .manifestFiles },
+                                onError: { showMessage($0) }
+                            )
+
+                            Text("MiBand 9 Studio · v0.4.1 (14)")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+
+                            Color.clear.frame(height: 86)
                         }
-                    } onCancel: {
-                        activePicker = nil
+                        .padding()
                     }
-                case .fontFile:
-                    DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: true) { urls in
-                        activePicker = nil
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                            handleImportedFonts(urls)
-                        }
-                    } onCancel: {
-                        activePicker = nil
-                    }
-                case .binPreview:
-                    DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: false) { urls in
-                        activePicker = nil
-                        if let url = urls.first {
-                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
-                                handleBinPreviewFile(url)
-                            }
-                        }
-                    } onCancel: {
-                        activePicker = nil
-                    }
+                    .transition(.opacity)
                 }
             }
-            .confirmationDialog("Chọn thiết bị từ manifest.sqlite", isPresented: $showKeyPicker, titleVisibility: .visible) {
-                ForEach(extractedKeys) { item in
-                    Button("\(item.name)\(item.mac.map { " (\($0))" } ?? "")") {
-                        applyExtractedKey(item)
+
+            LiquidGlassDock(
+                selectedTab: $selectedTab,
+                accent: settings.accent,
+                isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
+                isConnected: bluetooth.isConnected,
+                namespace: dockNamespace
+            )
+            .padding(.horizontal, 18)
+            .padding(.bottom, 6)
+        }
+        .preferredColorScheme(.dark)
+        .tint(settings.accent)
+        .alert("Thông báo", isPresented: $showAlert) {
+            Button("Đóng", role: .cancel) { }
+        } message: {
+            Text(alertMessage ?? "")
+        }
+        .sheet(item: $activePicker) { picker in
+            switch picker {
+            case .faceFile:
+                DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: false) { urls in
+                    activePicker = nil
+                    if let url = urls.first {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            handleImportedFile(.success(url))
+                        }
                     }
+                } onCancel: {
+                    activePicker = nil
                 }
-                Button("Hủy", role: .cancel) {}
+            case .manifestFiles:
+                DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: true) { urls in
+                    activePicker = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        handleManifestSelection(urls)
+                    }
+                } onCancel: {
+                    activePicker = nil
+                }
+            case .fontFile:
+                DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: true) { urls in
+                    activePicker = nil
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        handleImportedFonts(urls)
+                    }
+                } onCancel: {
+                    activePicker = nil
+                }
+            case .binPreview:
+                DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: false) { urls in
+                    activePicker = nil
+                    if let url = urls.first {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            handleBinPreviewFile(url)
+                        }
+                    }
+                } onCancel: {
+                    activePicker = nil
+                }
             }
-            .sheet(item: $exportedFileItem) { item in
-                ShareSheet(items: [item.url])
+        }
+        .confirmationDialog("Chọn thiết bị từ manifest.sqlite", isPresented: $showKeyPicker, titleVisibility: .visible) {
+            ForEach(extractedKeys) { item in
+                Button("\(item.name)\(item.mac.map { " (\($0))" } ?? "")") {
+                    applyExtractedKey(item)
+                }
             }
-        }.tint(settings.accent)
+            Button("Hủy", role: .cancel) {}
+        }
+        .sheet(item: $exportedFileItem) { item in
+            ShareSheet(items: [item.url])
+        }
     }
 
     private func handleManifestSelection(_ urls: [URL]) {
@@ -643,6 +773,210 @@ struct StudioView: View {
     }
 }
 
+// MARK: - iOS 26 Liquid Glass Floating Dock
+
+struct LiquidGlassDock: View {
+    @Binding var selectedTab: StudioTab
+    let accent: Color
+    let isAuthenticated: Bool
+    let isConnected: Bool
+    let namespace: Namespace.ID
+
+    var body: some View {
+        HStack(spacing: 6) {
+            ForEach(StudioTab.allCases) { tab in
+                let isSelected = selectedTab == tab
+                Button {
+                    withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) {
+                        selectedTab = tab
+                    }
+                } label: {
+                    HStack(spacing: 7) {
+                        ZStack(alignment: .topTrailing) {
+                            Image(systemName: tab.icon)
+                                .font(.system(size: 16, weight: .semibold))
+                            if tab == .connect {
+                                Circle()
+                                    .fill(isAuthenticated ? Color.green : (isConnected ? Color.orange : Color.clear))
+                                    .frame(width: 7, height: 7)
+                                    .offset(x: 4, y: -3)
+                            }
+                        }
+                        Text(tab.rawValue)
+                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded))
+                            .lineLimit(1)
+                    }
+                    .foregroundStyle(isSelected ? .white : .white.opacity(0.62))
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 12)
+                    .background {
+                        if isSelected {
+                            Capsule(style: .continuous)
+                                .fill(
+                                    LinearGradient(
+                                        colors: [accent.opacity(0.55), accent.opacity(0.22)],
+                                        startPoint: .topLeading,
+                                        endPoint: .bottomTrailing
+                                    )
+                                )
+                                .overlay(
+                                    Capsule(style: .continuous)
+                                        .stroke(
+                                            LinearGradient(
+                                                colors: [.white.opacity(0.45), .white.opacity(0.08)],
+                                                startPoint: .top,
+                                                endPoint: .bottom
+                                            ),
+                                            lineWidth: 1
+                                        )
+                                )
+                                .matchedGeometryEffect(id: "ACTIVE_DOCK_PILL", in: namespace)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(6)
+        .background(.ultraThinMaterial, in: Capsule(style: .continuous))
+        .background(Capsule(style: .continuous).fill(Color.white.opacity(0.04)))
+        .overlay(
+            Capsule(style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [.white.opacity(0.38), .white.opacity(0.06), .white.opacity(0.18)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+        )
+        .shadow(color: .black.opacity(0.48), radius: 22, y: 10)
+    }
+}
+
+struct GlassCard<Content: View>: View {
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            content
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Color.white.opacity(0.03)))
+        .overlay(
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .stroke(
+                    LinearGradient(
+                        colors: [.white.opacity(0.18), .white.opacity(0.04)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1
+                )
+        )
+    }
+}
+
+struct StudioHeader: View {
+    let eyebrow: String
+    let title: String
+    let isAuthenticated: Bool
+    let isConnected: Bool
+    let onTapStatus: (() -> Void)?
+
+    var body: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(eyebrow)
+                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                    .tracking(1.6)
+                    .foregroundStyle(.secondary)
+                Text(title)
+                    .font(.system(size: 24, weight: .bold, design: .rounded))
+            }
+            Spacer()
+            if let onTapStatus {
+                Button(action: onTapStatus) {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(isAuthenticated ? Color.green : (isConnected ? Color.orange : Color.secondary))
+                            .frame(width: 7, height: 7)
+                        Text(isAuthenticated ? "Đã xác thực" : (isConnected ? "Đã kết nối" : "Chưa kết nối"))
+                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 6)
+                    .background(.ultraThinMaterial, in: Capsule())
+                    .overlay(Capsule().stroke(.white.opacity(0.15), lineWidth: 1))
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+}
+
+struct InstalledWatchfacesCard: View {
+    @ObservedObject var session: XiaomiBandSession
+
+    var body: some View {
+        if session.isAuthenticated && !session.watchfaces.isEmpty {
+            GlassCard {
+                HStack {
+                    Text("MẶT ĐỒNG HỒ TRÊN VÒNG (\(session.watchfaces.count))")
+                        .font(.caption.bold()).tracking(1.1).foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        Task { try? await session.refreshWatchfaces() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise").font(.caption)
+                    }
+                }
+
+                ForEach(session.watchfaces) { wf in
+                    HStack(spacing: 10) {
+                        Image(systemName: wf.active ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(wf.active ? Color.green : Color.secondary)
+                        Text(wf.name)
+                            .font(.subheadline)
+                            .lineLimit(1)
+                        Spacer()
+                        if wf.active {
+                            Text("Đang dùng")
+                                .font(.caption2.bold())
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color.green.opacity(0.2), in: Capsule())
+                                .foregroundStyle(.green)
+                        } else {
+                            Button("Dùng") {
+                                Task { try? await session.activateWatchface(id: wf.id) }
+                            }
+                            .font(.caption.bold())
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        }
+                        if wf.canDelete && !wf.active {
+                            Button(role: .destructive) {
+                                Task { try? await session.deleteWatchface(id: wf.id) }
+                            } label: {
+                                Image(systemName: "trash").font(.caption)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                        }
+                    }
+                    if wf.id != session.watchfaces.last?.id {
+                        Divider().opacity(0.25)
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct WatchfaceInstallPanel: View {
     @ObservedObject var settings: FaceSettings
     @ObservedObject var session: XiaomiBandSession
@@ -653,11 +987,11 @@ struct WatchfaceInstallPanel: View {
     let onImportFace: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        GlassCard {
             Label("BIÊN DỊCH & CÀI ĐẶT (.FACE)", systemImage: "arrow.down.circle")
-                .font(.caption.bold()).tracking(1)
+                .font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 10) {
                 TextField("Tên mặt đồng hồ", text: $faceTitle)
                     .textFieldStyle(.roundedBorder)
                 HStack {
@@ -665,24 +999,35 @@ struct WatchfaceInstallPanel: View {
                         .textFieldStyle(.roundedBorder)
                         .keyboardType(.numberPad)
                         .font(.system(.body, design: .monospaced))
-                    Button("ID mới") {
+                    Button {
                         faceId = Band9FaceCompiler.generateRandomFaceId()
-                    }.buttonStyle(.bordered)
+                    } label: {
+                        Label("ID mới", systemImage: "arrow.clockwise")
+                    }
+                    .buttonStyle(.bordered)
                 }
             }
 
             if session.isBusy {
                 VStack(alignment: .leading, spacing: 6) {
                     ProgressView(value: session.installProgress)
-                    Text("\(session.installStage) (\(Int(session.installProgress * 100))%)")
-                        .font(.caption2).foregroundStyle(.secondary)
+                        .tint(settings.accent)
+                    HStack {
+                        Text(session.installStage)
+                        Spacer()
+                        Text("\(Int(session.installProgress * 100))%").monospacedDigit()
+                    }
+                    .font(.caption2).foregroundStyle(.secondary)
                 }
-                .padding(.vertical, 4)
+                .padding(10)
+                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
             }
 
             Button(action: onInstallDesigned) {
                 Label("Cài mặt đồng hồ này lên Mi Band 9", systemImage: "applewatch.radiowaves.left.and.right")
+                    .font(.subheadline.bold())
                     .frame(maxWidth: .infinity)
+                    .padding(.vertical, 4)
             }
             .buttonStyle(.borderedProminent)
             .tint(settings.accent)
@@ -702,14 +1047,7 @@ struct WatchfaceInstallPanel: View {
                 .buttonStyle(.bordered)
                 .disabled(!session.isAuthenticated || session.isBusy)
             }
-
-            if !session.isAuthenticated {
-                Text("Hãy kết nối BLE và xác thực Auth Key ở bảng trên để bật nút cài đặt trực tiếp lên đồng hồ.")
-                    .font(.caption2).foregroundStyle(.secondary)
-            }
         }
-        .padding(18)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
     }
 }
 
@@ -773,7 +1111,7 @@ struct BluetoothConnectionPanel: View {
     @State private var isAuthenticating = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        GlassCard {
             HStack {
                 Label("KẾT NỐI ĐỒNG HỒ", systemImage: "dot.radiowaves.left.and.right")
                     .font(.caption.bold()).tracking(1)
@@ -826,7 +1164,7 @@ struct BluetoothConnectionPanel: View {
                     if let manifestFeedback {
                         Text(manifestFeedback)
                             .font(.caption2)
-                            .foregroundStyle(.blue)
+                            .foregroundStyle(.cyan)
                     }
 
                     SecureField("Auth Key 32 ký tự hex (ví dụ: 0123abcd...)", text: $authKeyHex)
@@ -861,8 +1199,8 @@ struct BluetoothConnectionPanel: View {
 
                     Text(session.sessionStatus).font(.caption2).foregroundStyle(session.isAuthenticated ? .green : .secondary)
                 }
-                .padding(10)
-                .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                .padding(12)
+                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
                 if session.isAuthenticated {
                     VStack(alignment: .leading, spacing: 4) {
@@ -873,39 +1211,16 @@ struct BluetoothConnectionPanel: View {
                             let freeMB = Double(total - used) / (1024 * 1024)
                             Text(String(format: "Bộ nhớ trống: %.1f MB", freeMB))
                         }
-                        if !session.watchfaces.isEmpty {
-                            Divider().padding(.vertical, 2)
-                            Text("MẶT ĐỒNG HỒ TRÊN VÒNG (\(session.watchfaces.count))").font(.caption2.bold())
-                            ForEach(session.watchfaces) { wf in
-                                HStack {
-                                    Text(wf.name).lineLimit(1)
-                                    if wf.active {
-                                        Text("Đang dùng").font(.caption2.bold()).foregroundStyle(.green)
-                                    }
-                                    Spacer()
-                                    if !wf.active {
-                                        Button("Dùng") {
-                                            Task { try? await session.activateWatchface(id: wf.id) }
-                                        }.font(.caption2)
-                                    }
-                                    if wf.canDelete && !wf.active {
-                                        Button("Xóa", role: .destructive) {
-                                            Task { try? await session.deleteWatchface(id: wf.id) }
-                                        }.font(.caption2)
-                                    }
-                                }
-                            }
-                        }
                     }
                     .font(.caption2).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(10)
-                    .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+                    .padding(12)
+                    .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
             }
 
             if !manager.devices.isEmpty && !manager.isConnected {
-                Divider()
+                Divider().opacity(0.25)
                 Text("THIẾT BỊ TÌM THẤY").font(.caption2.bold()).foregroundStyle(.secondary)
                 ForEach(manager.devices) { device in
                     Button {
@@ -959,8 +1274,5 @@ struct BluetoothConnectionPanel: View {
                 .font(.caption2)
             }
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(uiColor: .secondarySystemBackground), in: RoundedRectangle(cornerRadius: 22))
     }
 }
