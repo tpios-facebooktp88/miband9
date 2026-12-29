@@ -368,8 +368,22 @@ struct StudioView: View {
     @AppStorage("xiaomi_device_id") private var deviceId = ""
     @AppStorage("face_title") private var faceTitle = "MiBand9 Studio"
     @AppStorage("face_id") private var faceId = Band9FaceCompiler.generateRandomFaceId()
+    @AppStorage("tool_bg_hex") private var toolBackgroundHex = "0D0F17"
     @State private var selectedTab: StudioTab = .design
     @Namespace private var dockNamespace
+
+    private var toolBackgroundColor: Color {
+        Color(hexString: toolBackgroundHex) ?? Color(red: 0.05, green: 0.06, blue: 0.09)
+    }
+
+    private var toolBackgroundBinding: Binding<Color> {
+        Binding(
+            get: { toolBackgroundColor },
+            set: { newColor in
+                toolBackgroundHex = newColor.toHexString() ?? "0D0F17"
+            }
+        )
+    }
 
     enum ActivePicker: String, Identifiable {
         case faceFile
@@ -394,11 +408,14 @@ struct StudioView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
+            toolBackgroundColor
+                .ignoresSafeArea()
+
             LinearGradient(
                 colors: [
-                    Color(red: 0.05, green: 0.06, blue: 0.09),
-                    Color(red: 0.03, green: 0.04, blue: 0.06),
-                    Color.black
+                    Color.white.opacity(0.04),
+                    Color.clear,
+                    Color.black.opacity(0.45)
                 ],
                 startPoint: .topLeading,
                 endPoint: .bottomTrailing
@@ -498,6 +515,12 @@ struct StudioView: View {
                             )
 
                             InstalledWatchfacesCard(session: bluetooth.xiaomiSession)
+
+                            ToolThemeCard(
+                                toolBackgroundHex: $toolBackgroundHex,
+                                toolBackgroundBinding: toolBackgroundBinding,
+                                accent: settings.accent
+                            )
 
                             Color.clear.frame(height: 86)
                         }
@@ -1274,5 +1297,86 @@ struct BluetoothConnectionPanel: View {
                 .font(.caption2)
             }
         }
+    }
+}
+
+private struct ToolThemeCard: View {
+    @Binding var toolBackgroundHex: String
+    let toolBackgroundBinding: Binding<Color>
+    let accent: Color
+
+    private let presets: [(name: String, hex: String)] = [
+        ("Mặc định", "0D0F17"),
+        ("Đen tuyền", "000000"),
+        ("Đỏ đen", "26070B"),
+        ("Xanh đêm", "091526"),
+        ("Tím than", "180D26"),
+        ("Xám khói", "1C2128")
+    ]
+
+    var body: some View {
+        GlassCard {
+            HStack {
+                Label("MÀU NỀN TOOL", systemImage: "paintpalette.fill")
+                    .font(.caption.bold())
+                    .tracking(1)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if toolBackgroundHex != "0D0F17" {
+                    Button("Mặc định") {
+                        toolBackgroundHex = "0D0F17"
+                    }
+                    .font(.caption2.bold())
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            }
+
+            ColorPicker("Chọn màu nền tự do", selection: toolBackgroundBinding, supportsOpacity: false)
+                .font(.subheadline)
+
+            HStack(spacing: 10) {
+                ForEach(presets, id: \.hex) { preset in
+                    let isSelected = toolBackgroundHex.uppercased() == preset.hex
+                    Button {
+                        toolBackgroundHex = preset.hex
+                    } label: {
+                        VStack(spacing: 4) {
+                            Circle()
+                                .fill(Color(hexString: preset.hex) ?? .black)
+                                .frame(width: 28, height: 28)
+                                .overlay(
+                                    Circle()
+                                        .stroke(isSelected ? accent : Color.white.opacity(0.25), lineWidth: isSelected ? 2.5 : 1)
+                                )
+                            Text(preset.name)
+                                .font(.system(size: 9))
+                                .foregroundStyle(isSelected ? accent : .secondary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+extension Color {
+    init?(hexString: String) {
+        let cleaned = hexString.trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
+        guard cleaned.count == 6, let intVal = UInt64(cleaned, radix: 16) else { return nil }
+        let r = Double((intVal >> 16) & 0xFF) / 255.0
+        let g = Double((intVal >> 8) & 0xFF) / 255.0
+        let b = Double(intVal & 0xFF) / 255.0
+        self.init(red: r, green: g, blue: b)
+    }
+
+    func toHexString() -> String? {
+        let ui = UIColor(self)
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 1
+        guard ui.getRed(&r, green: &g, blue: &b, alpha: &a) else { return nil }
+        return String(format: "%02X%02X%02X", Int(round(r * 255)), Int(round(g * 255)), Int(round(b * 255)))
     }
 }
