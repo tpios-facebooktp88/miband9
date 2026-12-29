@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import CoreBluetooth
 import UniformTypeIdentifiers
 
@@ -369,6 +370,11 @@ struct StudioView: View {
     @AppStorage("face_title") private var faceTitle = "MiBand9 Studio"
     @AppStorage("face_id") private var faceId = Band9FaceCompiler.generateRandomFaceId()
     @AppStorage("tool_bg_hex") private var toolBackgroundHex = "0D0F17"
+    @AppStorage("tool_tab_hex") private var toolTabHex = "59E0C7"
+    @AppStorage("tool_dock_bg_hex") private var toolDockBackgroundHex = ""
+    @AppStorage("tool_bg_image_scale") private var toolBgImageScale = 1.0
+    @AppStorage("tool_bg_image_dim") private var toolBgImageDim = 0.45
+    @State private var toolBgImage: UIImage? = ToolBackgroundStorage.load()
     @State private var selectedTab: StudioTab = .design
     @Namespace private var dockNamespace
 
@@ -376,12 +382,32 @@ struct StudioView: View {
         Color(hexString: toolBackgroundHex) ?? Color(red: 0.05, green: 0.06, blue: 0.09)
     }
 
+    private var toolTabColor: Color {
+        Color(hexString: toolTabHex) ?? Color(red: 0.35, green: 0.88, blue: 0.78)
+    }
+
+    private var toolDockBackgroundColor: Color? {
+        toolDockBackgroundHex.isEmpty ? nil : Color(hexString: toolDockBackgroundHex)
+    }
+
     private var toolBackgroundBinding: Binding<Color> {
         Binding(
             get: { toolBackgroundColor },
-            set: { newColor in
-                toolBackgroundHex = newColor.toHexString() ?? "0D0F17"
-            }
+            set: { toolBackgroundHex = $0.toHexString() ?? "0D0F17" }
+        )
+    }
+
+    private var toolTabBinding: Binding<Color> {
+        Binding(
+            get: { toolTabColor },
+            set: { toolTabHex = $0.toHexString() ?? "59E0C7" }
+        )
+    }
+
+    private var toolDockBackgroundBinding: Binding<Color> {
+        Binding(
+            get: { toolDockBackgroundColor ?? Color(red: 0.12, green: 0.14, blue: 0.18) },
+            set: { toolDockBackgroundHex = $0.toHexString() ?? "" }
         )
     }
 
@@ -408,22 +434,35 @@ struct StudioView: View {
 
     var body: some View {
         ZStack(alignment: .bottom) {
-            toolBackgroundColor
+            if let toolBgImage {
+                GeometryReader { geo in
+                    Image(uiImage: toolBgImage)
+                        .resizable()
+                        .scaledToFill()
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .scaleEffect(toolBgImageScale)
+                        .clipped()
+                        .overlay(Color.black.opacity(toolBgImageDim))
+                }
                 .ignoresSafeArea()
+            } else {
+                toolBackgroundColor
+                    .ignoresSafeArea()
 
-            LinearGradient(
-                colors: [
-                    Color.white.opacity(0.04),
-                    Color.clear,
-                    Color.black.opacity(0.45)
-                ],
-                startPoint: .topLeading,
-                endPoint: .bottomTrailing
-            )
-            .ignoresSafeArea()
+                LinearGradient(
+                    colors: [
+                        Color.white.opacity(0.04),
+                        Color.clear,
+                        Color.black.opacity(0.45)
+                    ],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+                .ignoresSafeArea()
+            }
 
             RadialGradient(
-                colors: [settings.accent.opacity(0.15), .clear],
+                colors: [toolTabColor.opacity(0.15), .clear],
                 center: .top,
                 startRadius: 20,
                 endRadius: 380
@@ -449,6 +488,7 @@ struct StudioView: View {
 
                             WatchFaceStudioPanel(
                                 settings: settings,
+                                toolAccent: toolTabColor,
                                 onPickFontFile: { activePicker = .fontFile },
                                 onPickBinPreview: { activePicker = .binPreview },
                                 onInstallBinData: { data, name in
@@ -519,7 +559,14 @@ struct StudioView: View {
                             ToolThemeCard(
                                 toolBackgroundHex: $toolBackgroundHex,
                                 toolBackgroundBinding: toolBackgroundBinding,
-                                accent: settings.accent
+                                toolTabHex: $toolTabHex,
+                                toolTabBinding: toolTabBinding,
+                                toolDockBackgroundHex: $toolDockBackgroundHex,
+                                toolDockBackgroundBinding: toolDockBackgroundBinding,
+                                toolBgImage: $toolBgImage,
+                                toolBgImageScale: $toolBgImageScale,
+                                toolBgImageDim: $toolBgImageDim,
+                                accent: toolTabColor
                             )
 
                             Color.clear.frame(height: 86)
@@ -549,7 +596,7 @@ struct StudioView: View {
                                 onError: { showMessage($0) }
                             )
 
-                            Text("MiBand 9 Studio · v0.4.1 (14)")
+                            Text("MiBand 9 Studio · v0.4.2")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
 
@@ -563,7 +610,8 @@ struct StudioView: View {
 
             LiquidGlassDock(
                 selectedTab: $selectedTab,
-                accent: settings.accent,
+                accent: toolTabColor,
+                dockBackground: toolDockBackgroundColor,
                 isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
                 isConnected: bluetooth.isConnected,
                 namespace: dockNamespace
@@ -572,7 +620,7 @@ struct StudioView: View {
             .padding(.bottom, 6)
         }
         .preferredColorScheme(.dark)
-        .tint(settings.accent)
+        .tint(toolTabColor)
         .alert("Thông báo", isPresented: $showAlert) {
             Button("Đóng", role: .cancel) { }
         } message: {
@@ -801,6 +849,7 @@ struct StudioView: View {
 struct LiquidGlassDock: View {
     @Binding var selectedTab: StudioTab
     let accent: Color
+    var dockBackground: Color? = nil
     let isAuthenticated: Bool
     let isConnected: Bool
     let namespace: Namespace.ID
@@ -862,7 +911,10 @@ struct LiquidGlassDock: View {
         }
         .padding(6)
         .background(.ultraThinMaterial, in: Capsule(style: .continuous))
-        .background(Capsule(style: .continuous).fill(Color.white.opacity(0.04)))
+        .background(
+            Capsule(style: .continuous)
+                .fill(dockBackground?.opacity(0.72) ?? Color.white.opacity(0.04))
+        )
         .overlay(
             Capsule(style: .continuous)
                 .stroke(
@@ -1300,10 +1352,41 @@ struct BluetoothConnectionPanel: View {
     }
 }
 
+private enum ToolBackgroundStorage {
+    private static var fileURL: URL {
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        let dir = appSupport.appendingPathComponent("SavedDesign", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("tool_background.png")
+    }
+
+    static func save(_ image: UIImage?) {
+        if let image, let data = image.jpegData(compressionQuality: 0.85) {
+            try? data.write(to: fileURL, options: .atomic)
+        } else {
+            try? FileManager.default.removeItem(at: fileURL)
+        }
+    }
+
+    static func load() -> UIImage? {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return nil }
+        return UIImage(contentsOfFile: fileURL.path)
+    }
+}
+
 private struct ToolThemeCard: View {
     @Binding var toolBackgroundHex: String
     let toolBackgroundBinding: Binding<Color>
+    @Binding var toolTabHex: String
+    let toolTabBinding: Binding<Color>
+    @Binding var toolDockBackgroundHex: String
+    let toolDockBackgroundBinding: Binding<Color>
+    @Binding var toolBgImage: UIImage?
+    @Binding var toolBgImageScale: Double
+    @Binding var toolBgImageDim: Double
     let accent: Color
+
+    @State private var selectedPhotoItem: PhotosPickerItem?
 
     private let presets: [(name: String, hex: String)] = [
         ("Mặc định", "0D0F17"),
@@ -1317,14 +1400,21 @@ private struct ToolThemeCard: View {
     var body: some View {
         GlassCard {
             HStack {
-                Label("MÀU NỀN TOOL", systemImage: "paintpalette.fill")
+                Label("GIAO DIỆN TOOL & TAB", systemImage: "paintpalette.fill")
                     .font(.caption.bold())
                     .tracking(1)
                     .foregroundStyle(.secondary)
                 Spacer()
-                if toolBackgroundHex != "0D0F17" {
+                if toolBackgroundHex != "0D0F17" || toolTabHex != "59E0C7" || !toolDockBackgroundHex.isEmpty || toolBgImage != nil {
                     Button("Mặc định") {
                         toolBackgroundHex = "0D0F17"
+                        toolTabHex = "59E0C7"
+                        toolDockBackgroundHex = ""
+                        toolBgImage = nil
+                        toolBgImageScale = 1.0
+                        toolBgImageDim = 0.45
+                        ToolBackgroundStorage.save(nil)
+                        selectedPhotoItem = nil
                     }
                     .font(.caption2.bold())
                     .buttonStyle(.bordered)
@@ -1332,31 +1422,120 @@ private struct ToolThemeCard: View {
                 }
             }
 
-            ColorPicker("Chọn màu nền tự do", selection: toolBackgroundBinding, supportsOpacity: false)
+            // 1. Ảnh nền tool từ iPhone + thu phóng
+            PhotosPicker(selection: $selectedPhotoItem, matching: .images, photoLibrary: .shared()) {
+                Label(toolBgImage == nil ? "Chọn ảnh iPhone làm nền tool" : "Đổi ảnh nền tool", systemImage: "photo.on.rectangle.angled")
+                    .font(.caption.bold())
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.small)
+            .tint(accent)
+
+            if toolBgImage != nil {
+                HStack(spacing: 8) {
+                    Button(role: .destructive) {
+                        toolBgImage = nil
+                        ToolBackgroundStorage.save(nil)
+                        selectedPhotoItem = nil
+                    } label: {
+                        Label("Xóa ảnh nền tool", systemImage: "trash")
+                            .font(.caption2.bold())
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+
+                    Button("Khớp 100%") {
+                        toolBgImageScale = 1.0
+                    }
+                    .font(.caption2.bold())
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Thu phóng ảnh nền tool").font(.caption2)
+                        Spacer()
+                        Text("\(Int(toolBgImageScale * 100))%")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $toolBgImageScale, in: 0.5...3.0, step: 0.05)
+                        .tint(accent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Làm tối ảnh nền").font(.caption2)
+                        Spacer()
+                        Text("\(Int(toolBgImageDim * 100))%")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $toolBgImageDim, in: 0...0.85, step: 0.05)
+                        .tint(accent)
+                }
+            } else {
+                ColorPicker("Màu nền tool", selection: toolBackgroundBinding, supportsOpacity: false)
+                    .font(.subheadline)
+
+                HStack(spacing: 10) {
+                    ForEach(presets, id: \.hex) { preset in
+                        let isSelected = toolBackgroundHex.uppercased() == preset.hex
+                        Button {
+                            toolBackgroundHex = preset.hex
+                        } label: {
+                            VStack(spacing: 4) {
+                                Circle()
+                                    .fill(Color(hexString: preset.hex) ?? .black)
+                                    .frame(width: 28, height: 28)
+                                    .overlay(
+                                        Circle()
+                                            .stroke(isSelected ? accent : Color.white.opacity(0.25), lineWidth: isSelected ? 2.5 : 1)
+                                    )
+                                Text(preset.name)
+                                    .font(.system(size: 9))
+                                    .foregroundStyle(isSelected ? accent : .secondary)
+                                    .lineLimit(1)
+                            }
+                            .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Divider()
+
+            // 2. Màu của các tab
+            ColorPicker("Màu nhấn các tab", selection: toolTabBinding, supportsOpacity: false)
                 .font(.subheadline)
 
-            HStack(spacing: 10) {
-                ForEach(presets, id: \.hex) { preset in
-                    let isSelected = toolBackgroundHex.uppercased() == preset.hex
-                    Button {
-                        toolBackgroundHex = preset.hex
-                    } label: {
-                        VStack(spacing: 4) {
-                            Circle()
-                                .fill(Color(hexString: preset.hex) ?? .black)
-                                .frame(width: 28, height: 28)
-                                .overlay(
-                                    Circle()
-                                        .stroke(isSelected ? accent : Color.white.opacity(0.25), lineWidth: isSelected ? 2.5 : 1)
-                                )
-                            Text(preset.name)
-                                .font(.system(size: 9))
-                                .foregroundStyle(isSelected ? accent : .secondary)
-                                .lineLimit(1)
-                        }
-                        .frame(maxWidth: .infinity)
+            HStack {
+                ColorPicker("Màu nền thanh tab", selection: toolDockBackgroundBinding, supportsOpacity: false)
+                    .font(.subheadline)
+
+                if !toolDockBackgroundHex.isEmpty {
+                    Button("Kính mờ") {
+                        toolDockBackgroundHex = ""
                     }
-                    .buttonStyle(.plain)
+                    .font(.caption2.bold())
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                }
+            }
+        }
+        .onChange(of: selectedPhotoItem) { newItem in
+            guard let newItem else { return }
+            Task {
+                if let data = try? await newItem.loadTransferable(type: Data.self),
+                   let img = UIImage(data: data) {
+                    await MainActor.run {
+                        toolBgImage = img
+                        ToolBackgroundStorage.save(img)
+                    }
                 }
             }
         }

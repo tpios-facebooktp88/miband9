@@ -570,6 +570,7 @@ final class FaceSettings: ObservableObject {
 
 struct WatchFaceStudioPanel: View {
     @ObservedObject var settings: FaceSettings
+    var toolAccent: Color = Color(red: 0.35, green: 0.88, blue: 0.78)
     @ObservedObject var fontManager = CustomFontManager.shared
     let onPickFontFile: () -> Void
     let onPickBinPreview: () -> Void
@@ -603,7 +604,7 @@ struct WatchFaceStudioPanel: View {
                         .padding(.vertical, 6)
                 }
                 .buttonStyle(.bordered)
-                .tint(settings.accent)
+                .tint(toolAccent)
                 .contentShape(Rectangle())
             }
 
@@ -622,7 +623,7 @@ struct WatchFaceStudioPanel: View {
                         .frame(maxWidth: .infinity, minHeight: 34)
                         .background(
                             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                .fill(activeTab == tab.id ? settings.accent : Color(uiColor: .tertiarySystemBackground))
+                                .fill(activeTab == tab.id ? toolAccent : Color(uiColor: .tertiarySystemBackground))
                         )
                         .foregroundStyle(activeTab == tab.id ? Color.black : Color.primary)
                         .contentShape(Rectangle())
@@ -755,8 +756,8 @@ struct WatchFaceStudioPanel: View {
 
             Divider()
 
-            Text("CHUNG & MÀU NHẤN").font(.caption2.bold()).foregroundStyle(.secondary)
-            ColorPicker("Màu nhấn chính", selection: $settings.accent, supportsOpacity: false)
+            Text("MẶT ĐỒNG HỒ XEM TRƯỚC").font(.caption2.bold()).foregroundStyle(.secondary)
+            ColorPicker("Màu nhấn mặt đồng hồ", selection: $settings.accent, supportsOpacity: false)
                 .font(.caption)
 
             VStack(alignment: .leading, spacing: 2) {
