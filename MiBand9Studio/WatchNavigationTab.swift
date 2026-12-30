@@ -549,7 +549,7 @@ struct NavCustomizeMainView: View {
                             withAnimation { settings.resetAll() }
                         } label: {
                             Text("Khôi phục mặc định")
-                                .font(.subheadline.semibold())
+                                .font(.subheadline.weight(.semibold))
                                 .foregroundStyle(settings.isDefault ? Color.secondary : Color.red)
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 14)
@@ -842,7 +842,7 @@ struct NavSizePositionSheet: View {
                         withAnimation { settings.resetLayout() }
                     } label: {
                         Text("Khôi phục mặc định")
-                            .font(.subheadline.semibold())
+                            .font(.subheadline.weight(.semibold))
                             .foregroundStyle(settings.isLayoutDefault ? Color.secondary : Color.red)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 14)
