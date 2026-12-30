@@ -351,6 +351,7 @@ enum StudioTab: String, CaseIterable, Identifiable {
     case design = "Thiết kế"
     case install = "Cài đặt"
     case watch = "Đồng hồ"
+    case navigate = "Dẫn đường"
     case connect = "Kết nối"
 
     var id: String { rawValue }
@@ -359,6 +360,7 @@ enum StudioTab: String, CaseIterable, Identifiable {
         case .design: return "paintbrush.pointed.fill"
         case .install: return "arrow.down.app.fill"
         case .watch: return "applewatch"
+        case .navigate: return "location.north.fill"
         case .connect: return "dot.radiowaves.left.and.right"
         }
     }
@@ -585,6 +587,19 @@ struct StudioView: View {
                         onGoToConnect: {
                             withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
                                 selectedTab = .connect
+                            }
+                        }
+                    )
+                    .transition(.opacity)
+
+                case .navigate:
+                    NavigationMapTab(
+                        manager: bluetooth,
+                        session: bluetooth.xiaomiSession,
+                        accent: settings.accent,
+                        onOpenWatchTab: {
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                                selectedTab = .watch
                             }
                         }
                     )
@@ -878,7 +893,7 @@ struct LiquidGlassDock: View {
                         selectedTab = tab
                     }
                 } label: {
-                    HStack(spacing: 7) {
+                    VStack(spacing: 3) {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: tab.icon)
                                 .font(.system(size: 16, weight: .semibold))
@@ -890,12 +905,12 @@ struct LiquidGlassDock: View {
                             }
                         }
                         Text(tab.rawValue)
-                            .font(.system(size: 13, weight: isSelected ? .semibold : .medium, design: .rounded))
+                            .font(.system(size: 10, weight: isSelected ? .semibold : .medium, design: .rounded))
                             .lineLimit(1)
                     }
                     .foregroundStyle(isSelected ? .white : .white.opacity(0.62))
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 12)
+                    .padding(.vertical, 8)
                     .background {
                         if isSelected {
                             Capsule(style: .continuous)
