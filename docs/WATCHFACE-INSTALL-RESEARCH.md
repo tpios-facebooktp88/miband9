@@ -118,3 +118,29 @@ References:
   3. Test installing a known-good public `.face` file (e.g. from `Vadim170/miband9-minimal-analog`) via **Cài file .face** first to validate `DataUpload` type 16 independent of the compiler.
   4. Test installing a watchface compiled by `Band9FaceCompiler` and verify on-band rendering (alignment, date `1812`/`1012`/`2012`, seconds `1811`).
   5. Optional future enhancements: AOD face support (`has_aod` second face descriptor), analog clock hands (`Shape27`), battery/steps widgets, and custom background image picker.
+
+---
+
+## Navigation & Watch Tab Handoff (2026-12-29, v0.4.0 → v0.5.0)
+
+### What has been implemented
+1. **5-Tab Liquid Glass Dock (`MiBand9Studio/MiBand9StudioApp.swift`)**
+   - `StudioTab` now has 5 tabs: **Thiết kế**, **Cài đặt**, **Đồng hồ**, **Dẫn đường**, **Kết nối** inside `LiquidGlassDock` (using `.ultraThinMaterial` + specular rim + `@Namespace` `matchedGeometryEffect`).
+2. **Đồng hồ Tab (`MiBand9Studio/WatchNavigationTab.swift`)**
+   - `WatchNavigationTab`: 2-column layout with live `NavWatchBezelPreview` on the left and a 2×2 Bento grid (**Pin**, **Tùy chỉnh giao diện**, **Ứng dụng**, **Bộ nhớ**) on the right, wired to `BandBLEManager` and `XiaomiBandSession`.
+   - `NavCustomizeMainView` & `NavWatchSettings` (persisted in `UserDefaults`):
+     - **Chữ | Bản đồ** mode switch + **Khôi phục mặc định**.
+     - **Bản đồ** (`NavMapSettingsSheet`): Sharpness, zoom, route colors, turn arrow colors, position icon.
+     - **Cỡ & vị trí** (`NavSizePositionSheet`): Interactive tap & drag repositioning on the preview + per-element scale sliders (`50%–200%`) for all 10 HUD elements.
+     - **Thông tin**, **Tốc độ** (including GPS speed offset `-15...+15 km/h`), **Độ sáng**, **Rung**, **Tay đeo** (rotates preview to landscape when `Tay trái` / `Tay phải` is selected).
+3. **Dẫn đường Tab (`MiBand9Studio/NavigationMapTab.swift`)**
+   - `GoogleNavMapView`: `MKMapView` with `GoogleMapsTileOverlay` (`https://mt1.google.com/vt/lyrs={m|y|p}&x={x}&y={y}&z={z}&hl=vi`), `canReplaceMapContent = true`, 3D camera pitch (`55°`), route polylines, and search annotations.
+   - `NavigationLocationManager`: `CLLocationManager` tracking real GPS coordinates, heading, and speed (`km/h`), backed by `NSLocationWhenInUseUsageDescription` in `project.pbxproj`.
+   - Search & Routing: `MKLocalSearch` + quick category chips, `MKDirections` multi-route calculation (`Xe máy`, `Ô tô`, `Công cộng`, `Đi bộ`), active turn banner, `AVSpeechSynthesizer` Vietnamese voice guidance, `Điện thoại` | `Đồng hồ` target toggle, and `comgooglemaps://` handoff.
+
+### Next steps for continuing development on Navigation → Band 9
+1. **Sync live navigation data to Mi Band 9**:
+   - Currently `NavigationMapTab` renders the route, turn-by-turn steps, and mini watch preview on iPhone, while `WatchNavigationTab` stores all HUD layout/map/vibration/wrist settings in `NavWatchSettings`.
+   - Next step: bridge `NavigationMapTab`'s active `MKRoute.Step` / speed / ETA / distance updates (and `NavWatchSettings`) to a companion quick-app (`.rpk` via `RPK` service `20/1` + `DataUpload` type `64`) or Xiaomi notification/navigation channel on the Band 9 over `XiaomiBandSession`.
+2. **Real-time step progression**:
+   - Update `currentStepIndex` in `NavigationMapTab` automatically as `locationManager.userLocation` approaches each `MKRoute.Step.polyline` coordinate, and trigger `AVSpeechSynthesizer` / band vibration when within `navSettings.state.vibrateDistanceMeters`.

@@ -2,10 +2,24 @@
 
 iOS app for designing, compiling, and installing Xiaomi Smart Band 9 watch faces over Bluetooth Low Energy (BLE V2).
 
-Current app version: **0.4.0** · Automated `.ipa` builds via GitHub Actions (`ios-ipa.yml`).
+Current app version: **0.5.0 (build 16)** · Automated `.ipa` builds via GitHub Actions (`ios-ipa.yml`).
 
 ## Features implemented
 
+- **5-Tab iOS 26-style Liquid Glass Dock (`LiquidGlassDock` in [`MiBand9StudioApp.swift`](MiBand9Studio/MiBand9StudioApp.swift))**:
+  - **Thiết kế** | **Cài đặt** | **Đồng hồ** | **Dẫn đường** | **Kết nối**.
+- **Watch Tab & Navigation UI Customization ([`WatchNavigationTab.swift`](MiBand9Studio/WatchNavigationTab.swift))**:
+  - **Overview (`WatchNavigationTab`)**: Live Band 9 navigation preview on the left (automatically switching between **Chữ** / **Bản đồ** and rotating horizontally for **Tay trái** / **Tay phải**) paired with a 2×2 Bento grid (**Pin**, **Tùy chỉnh giao diện**, **Ứng dụng**, **Bộ nhớ**).
+  - **Tùy chỉnh giao diện (`NavCustomizeMainView`)**:
+    - **Bản đồ**: Sharpness (`Tiết kiệm`, `Cân bằng`, `Sắc nét`), zoom (`Rộng`, `Chuẩn`, `Gần`), route color (5 colors), turn arrow color (5 colors), and position icon (`Mũi tên`, `Chấm tròn`, `Xe đạp`, `Mô tô`).
+    - **Cỡ & vị trí**: Interactive tap-and-drag positioning on the Band 9 preview + per-element scale sliders (`50%–200%`) for all 10 navigation HUD elements.
+    - **Thông tin**: Toggle current time and ETA/distance.
+    - **Tốc độ**: Toggle speed/limit & camera alerts, plus GPS speed calibration (`-15` to `+15 km/h`).
+    - **Độ sáng**, **Rung** (turn alert distance `100–500 m` & camera/speed alert), and **Tay đeo** (`Thường`, `Tay trái`, `Tay phải`).
+  - Persists all navigation preferences via `NavWatchSettings` (`UserDefaults`).
+- **Google Maps Navigation Tab ([`NavigationMapTab.swift`](MiBand9Studio/NavigationMapTab.swift))**:
+  - **Google Maps Tile Overlay (`GoogleMapsTileOverlay` on `MKMapView`)**: Standard (`m`), Satellite/Hybrid (`y`), and Terrain (`p`) layers, 3D camera pitch (`55°`), real-time GPS location & speed (`NavigationLocationManager` with `NSLocationWhenInUseUsageDescription`), and Vietnamese voice guidance (`AVSpeechSynthesizer`).
+  - **Search & Routing**: `MKLocalSearch` address search + quick category chips (`Trạm xăng`, `Trạm sạc`, `Đổi pin`, `Cà phê`, `Ăn uống`), multi-route `MKDirections` calculation (`Xe máy`, `Ô tô`, `Công cộng`, `Đi bộ`), active turn-by-turn banner, mini Mi Band 9 watch overlay, and `comgooglemaps://` handoff.
 - **Split Watch Face Studio & Interactive Preview ([`WatchFaceDesigner.swift`](MiBand9Studio/WatchFaceDesigner.swift))**:
   - **Left controls / Right compact Band 9 preview**: True-to-scale `192 × 490` Band 9 capsule preview on the right with 1-second live updates, paired with a 4-tab designer (**Nền**, **Mục**, **Vị trí**, **Font**) on the left.
   - **Interactive positioning**: Tap and drag any widget directly on the watch face preview, or use the **D-pad arrow buttons (`↑ ↓ ← →`)** (`1px` / `2px` / `5px` steps) and X/Y sliders in the **Vị trí** tab.
@@ -33,7 +47,9 @@ Current app version: **0.4.0** · Automated `.ipa` builds via GitHub Actions (`i
 
 ## Project structure
 
-- `MiBand9Studio/MiBand9StudioApp.swift` — SwiftUI root (`StudioView`, `BluetoothConnectionPanel`, `WatchfaceInstallPanel`, `DocumentPickerView`) and `BandBLEManager`.
+- `MiBand9Studio/MiBand9StudioApp.swift` — SwiftUI root (`StudioView`, `LiquidGlassDock`, `GlassCard`, `BluetoothConnectionPanel`, `WatchfaceInstallPanel`, `DocumentPickerView`) and `BandBLEManager`.
+- `MiBand9Studio/WatchNavigationTab.swift` — **Đồng hồ** tab, `NavWatchSettings`, `NavCustomizeMainView`, all 7 customization sub-sheets, and `NavWatchBezelPreview`.
+- `MiBand9Studio/NavigationMapTab.swift` — **Dẫn đường** tab, `GoogleNavMapView` (`GoogleMapsTileOverlay` on `MKMapView`), `NavigationLocationManager`, search, routing, and phone/watch navigation controls.
 - `MiBand9Studio/WatchFaceDesigner.swift` — Split designer UI (`WatchFaceStudioPanel`, `InteractiveWatchFacePreview`), `FaceSettings` auto-persistence, `VietnameseLunarCalendar`, and `WatchWidgetKind`.
 - `MiBand9Studio/CustomFontManager.swift` — Persistent `.ttf`/`.otf` font importer and CoreText font resolver.
 - `MiBand9Studio/Band9FaceParser.swift` — Band 9 `.bin`/`.face` v2 parser and RLE RGB565+A decoder for live previewing external watchface files.
@@ -42,6 +58,7 @@ Current app version: **0.4.0** · Automated `.ipa` builds via GitHub Actions (`i
 - `MiBand9Studio/XiaomiBandSession.swift` — BLE V2 framing, auth handshake, device/watchface queries, and `DataUpload` installer.
 - `MiBand9Studio/Band9FaceCompiler.swift` — Band 9 v2 `.face` binary compiler and RLE RGB565+A asset renderer.
 - `MiBand9Studio/MiFitnessManifestParser.swift` — SQLite3 + `bplist00`/`NSKeyedArchiver` parser for extracting Auth Key and `phone_id` from Mi Fitness `manifest.sqlite`.
+- `MiBand9Studio/Assets.xcassets/` — AppIcon asset catalog.
 - `MiBand9Studio.xcodeproj/project.pbxproj` — Xcode project (iOS 16.3+, Swift 5.0, zero external SPM dependencies).
 - `.github/workflows/ios-ipa.yml` — Manual `workflow_dispatch` workflow on `macos-15` that builds an unsigned `.ipa` and publishes it to GitHub Releases.
 
