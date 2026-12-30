@@ -1,0 +1,17 @@
+{
+  "name": "miband9-danduong",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Dẫn đường (Turn-by-turn Navigation) Vela QuickApp for Xiaomi Smart Band 9",
+  "license": "MIT",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "build": "aiot build",
+    "release": "aiot release"
+  },
+  "devDependencies": {
+    "aiot-toolkit": "2.0.5"
+  }
+}

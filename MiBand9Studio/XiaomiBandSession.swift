@@ -1,6 +1,7 @@
 import Foundation
 import CoreBluetooth
 import UIKit
+import Compression
 
 enum XiaomiBandError: LocalizedError {
     case missingBleV2Characteristics
@@ -12,6 +13,8 @@ enum XiaomiBandError: LocalizedError {
     case watchfaceAlreadyExists(String)
     case uploadRefused(UInt32)
     case invalidWatchfaceFile(String)
+    case invalidRpkFile(String)
+    case rpkRejected(UInt32)
     case connectionLost
 
     var errorDescription: String? {
@@ -34,6 +37,12 @@ enum XiaomiBandError: LocalizedError {
             return "Đồng hồ từ chối nhận file DataUpload (errno \(errno))."
         case .invalidWatchfaceFile(let reason):
             return "File .face không hợp lệ: \(reason)"
+        case .invalidRpkFile(let reason):
+            return "File .rpk không hợp lệ: \(reason)"
+        case .rpkRejected(let status):
+            return status == 2
+                ? "Đồng hồ từ chối chữ ký .rpk (VERIFY_FAILED)."
+                : "Đồng hồ từ chối cài app .rpk (mã \(status))."
         case .connectionLost:
             return "Mất kết nối Bluetooth trong khi truyền dữ liệu."
         }
@@ -56,6 +65,7 @@ final class XiaomiBandSession: ObservableObject {
     @Published private(set) var storageUsed: UInt64?
     @Published private(set) var storageTotal: UInt64?
     @Published private(set) var watchfaces: [XiaomiWatchfaceItem] = []
+    @Published private(set) var installedApps: [XiaomiAppItem] = []
 
     nonisolated init() {}
 
@@ -133,6 +143,7 @@ final class XiaomiBandSession: ObservableObject {
         storageUsed = nil
         storageTotal = nil
         watchfaces = []
+        installedApps = []
         sessionStatus = "Chưa khởi tạo phiên Xiaomi"
     }
 
@@ -495,6 +506,8 @@ final class XiaomiBandSession: ObservableObject {
             storageTotal = sys.storageTotal
         } else if cmd.type == 4 && cmd.subtype == 0, let wf = cmd.watchface {
             watchfaces = wf.list
+        } else if cmd.type == 20 && cmd.subtype == 0, let rpk = cmd.rpk {
+            installedApps = rpk.appList
         }
 
         // Resolve matching waiter
@@ -581,6 +594,94 @@ final class XiaomiBandSession: ObservableObject {
         _ = try? await sendRequest(XiaomiCommand(type: 2, subtype: 2), what: "DeviceInfo", timeout: 5) { $0.type == 2 && $0.subtype == 2 }
         _ = try? await sendRequest(XiaomiCommand(type: 2, subtype: 1), what: "Battery", timeout: 5) { $0.type == 2 && $0.subtype == 1 }
         _ = try? await sendRequest(XiaomiCommand(type: 2, subtype: 62), what: "Storage", timeout: 5) { $0.type == 2 && $0.subtype == 62 }
+        _ = try? await refreshApps()
+    }
+
+    func refreshApps() async throws {
+        _ = try await sendRequest(XiaomiCommand(type: 20, subtype: 0), what: "AppList", timeout: 8) { $0.type == 20 && $0.subtype == 0 }
+    }
+
+    func launchApp(packageName: String, sha: Data? = nil, uri: String = "pages/index") async throws {
+        guard isAuthenticated else { throw XiaomiBandError.notAuthenticated }
+        let fingerprint = sha ?? installedApps.first(where: { $0.id == packageName })?.sha ?? Data()
+        log("→ Mở app trên đồng hồ: \(packageName) (\(uri))")
+        let cmd = XiaomiCommand(
+            type: 20,
+            subtype: 4,
+            rpk: .init(launchInfo: (packageName: packageName, fingerprint: fingerprint, uri: uri))
+        )
+        try await sendV2(channel: 1, body: cmd.encode(), encrypt: true)
+    }
+
+    func deleteApp(_ app: XiaomiAppItem) async throws {
+        guard isAuthenticated else { throw XiaomiBandError.notAuthenticated }
+        log("→ Xóa app \(app.id)")
+        let cmd = XiaomiCommand(
+            type: 20,
+            subtype: 3,
+            rpk: .init(basicInfo: (packageName: app.id, fingerprint: app.sha))
+        )
+        try await sendV2(channel: 1, body: cmd.encode(), encrypt: true)
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        try? await refreshApps()
+    }
+
+    func sendAppStatus(packageName: String, sha: Data, connected: Bool) async throws {
+        guard isAuthenticated else { throw XiaomiBandError.notAuthenticated }
+        let cmd = XiaomiCommand(
+            type: 20,
+            subtype: 7,
+            rpk: .init(appStatus: (packageName: packageName, fingerprint: sha, status: connected ? 1 : 2))
+        )
+        try await sendV2(channel: 1, body: cmd.encode(), encrypt: true)
+    }
+
+    func sendAppMessage(packageName: String, sha: Data, content: Data) async throws {
+        guard isAuthenticated else { throw XiaomiBandError.notAuthenticated }
+        let cmd = XiaomiCommand(
+            type: 20,
+            subtype: 8,
+            rpk: .init(messageContent: (packageName: packageName, fingerprint: sha, content: content))
+        )
+        try await sendV2(channel: 1, body: cmd.encode(), encrypt: true)
+    }
+
+    func sendNavigationUpdate(
+        dir: String,
+        dist: String,
+        road: String,
+        eta: String,
+        packageName: String = "com.miband9studio.nav",
+        launchIfNeeded: Bool = true
+    ) async throws {
+        guard isAuthenticated else { throw XiaomiBandError.notAuthenticated }
+        let app = installedApps.first(where: { $0.id == packageName })
+        let sha = app?.sha ?? Data()
+
+        if launchIfNeeded {
+            var comps = URLComponents()
+            comps.path = "pages/index"
+            comps.queryItems = [
+                URLQueryItem(name: "dir", value: dir),
+                URLQueryItem(name: "dist", value: dist),
+                URLQueryItem(name: "road", value: road),
+                URLQueryItem(name: "eta", value: eta)
+            ]
+            let uri = comps.string ?? "pages/index"
+            try await launchApp(packageName: packageName, sha: sha, uri: uri)
+            try? await Task.sleep(nanoseconds: 350_000_000)
+        }
+
+        try? await sendAppStatus(packageName: packageName, sha: sha, connected: true)
+        let payload: [String: Any] = [
+            "dir": dir,
+            "dist": dist,
+            "road": road,
+            "eta": eta,
+            "vib": true
+        ]
+        let json = try JSONSerialization.data(withJSONObject: payload, options: [])
+        try await sendAppMessage(packageName: packageName, sha: sha, content: json)
     }
 
     func refreshWatchfaces() async throws {
@@ -597,6 +698,193 @@ final class XiaomiBandSession: ObservableObject {
         try await sendV2(channel: 1, body: XiaomiCommand(type: 4, subtype: 2, watchface: .init(watchfaceId: id)).encode(), encrypt: true)
         try? await Task.sleep(nanoseconds: 800_000_000)
         try? await refreshWatchfaces()
+    }
+
+    // MARK: - RPK App Installation
+
+    static func parseRpkManifest(from rpkData: Data) throws -> (packageName: String, versionCode: UInt32, name: String) {
+        guard rpkData.count > 22, rpkData[0] == 0x50, rpkData[1] == 0x4B else {
+            throw XiaomiBandError.invalidRpkFile("File không phải định dạng ZIP/.rpk hợp lệ.")
+        }
+
+        func readU16(_ pos: Int) -> UInt16 {
+            UInt16(rpkData[pos]) | (UInt16(rpkData[pos + 1]) << 8)
+        }
+        func readU32(_ pos: Int) -> UInt32 {
+            UInt32(rpkData[pos])
+                | (UInt32(rpkData[pos + 1]) << 8)
+                | (UInt32(rpkData[pos + 2]) << 16)
+                | (UInt32(rpkData[pos + 3]) << 24)
+        }
+
+        // Locate End of Central Directory (0x06054b50)
+        let minOffset = max(0, rpkData.count - 65_557)
+        var eocdPos: Int?
+        var scan = rpkData.count - 22
+        while scan >= minOffset {
+            if rpkData[scan] == 0x50 && rpkData[scan + 1] == 0x4B && rpkData[scan + 2] == 0x05 && rpkData[scan + 3] == 0x06 {
+                eocdPos = scan
+                break
+            }
+            scan -= 1
+        }
+        guard let eocd = eocdPos else {
+            throw XiaomiBandError.invalidRpkFile("Không tìm thấy thư mục ZIP (EOCD).")
+        }
+
+        let cdOffset = Int(readU32(eocd + 16))
+        let cdSize = Int(readU32(eocd + 12))
+        guard cdOffset >= 0, cdOffset + cdSize <= rpkData.count else {
+            throw XiaomiBandError.invalidRpkFile("Central Directory bị lỗi.")
+        }
+
+        var cursor = cdOffset
+        while cursor + 46 <= cdOffset + cdSize {
+            guard rpkData[cursor] == 0x50 && rpkData[cursor + 1] == 0x4B && rpkData[cursor + 2] == 0x01 && rpkData[cursor + 3] == 0x02 else {
+                break
+            }
+            let method = readU16(cursor + 10)
+            let compSize = Int(readU32(cursor + 20))
+            let uncompSize = Int(readU32(cursor + 24))
+            let nameLen = Int(readU16(cursor + 28))
+            let extraLen = Int(readU16(cursor + 30))
+            let commentLen = Int(readU16(cursor + 32))
+            let localOffset = Int(readU32(cursor + 42))
+
+            let nameStart = cursor + 46
+            guard nameStart + nameLen <= rpkData.count else { break }
+            let fileName = String(data: rpkData.subdata(in: nameStart..<(nameStart + nameLen)), encoding: .utf8) ?? ""
+            cursor = nameStart + nameLen + extraLen + commentLen
+
+            if fileName == "manifest.json" {
+                guard localOffset + 30 <= rpkData.count,
+                      rpkData[localOffset] == 0x50, rpkData[localOffset + 1] == 0x4B else { continue }
+                let lNameLen = Int(readU16(localOffset + 26))
+                let lExtraLen = Int(readU16(localOffset + 28))
+                let dataStart = localOffset + 30 + lNameLen + lExtraLen
+                guard dataStart + compSize <= rpkData.count else { continue }
+                let compressed = rpkData.subdata(in: dataStart..<(dataStart + compSize))
+
+                let manifestData: Data
+                if method == 0 {
+                    manifestData = compressed
+                } else if method == 8 {
+                    let cap = max(uncompSize, 16_384)
+                    var outBuf = [UInt8](repeating: 0, count: cap)
+                    let decodedCount = compressed.withUnsafeBytes { srcPtr -> Int in
+                        guard let base = srcPtr.bindMemory(to: UInt8.self).baseAddress else { return 0 }
+                        return compression_decode_buffer(&outBuf, cap, base, compressed.count, nil, COMPRESSION_ZLIB)
+                    }
+                    guard decodedCount > 0 else {
+                        throw XiaomiBandError.invalidRpkFile("Không thể giải nén manifest.json.")
+                    }
+                    manifestData = Data(outBuf.prefix(decodedCount))
+                } else {
+                    continue
+                }
+
+                if let obj = try? JSONSerialization.jsonObject(with: manifestData) as? [String: Any],
+                   let pkg = obj["package"] as? String, !pkg.isEmpty {
+                    let ver = (obj["versionCode"] as? NSNumber)?.uint32Value ?? 1
+                    let name = (obj["name"] as? String) ?? pkg
+                    return (pkg, ver, name)
+                }
+            }
+        }
+
+        throw XiaomiBandError.invalidRpkFile("Không tìm thấy manifest.json hợp lệ bên trong file .rpk.")
+    }
+
+    func installRpk(rpkData: Data, packageName: String? = nil, versionCode: UInt32? = nil) async throws {
+        guard isAuthenticated else { throw XiaomiBandError.notAuthenticated }
+        guard !isBusy else { return }
+        isBusy = true
+        defer { isBusy = false }
+
+        let parsed = try? Self.parseRpkManifest(from: rpkData)
+        let pkgId = packageName ?? parsed?.packageName ?? "com.miband9studio.nav"
+        let ver = versionCode ?? parsed?.versionCode ?? 1
+        let appTitle = parsed?.name ?? pkgId
+
+        installProgress = 0
+        installStage = "Đang xin phép cài app \(appTitle)…"
+        log("→ Cài app .rpk \(pkgId) v\(ver) (\(rpkData.count) byte)")
+
+        let startReply = try await sendRequest(
+            XiaomiCommand(type: 20, subtype: 1, rpk: .init(installRequest: (packageName: pkgId, versionCode: ver, packageSize: UInt32(rpkData.count)))),
+            what: "AppInstallStart"
+        ) { $0.type == 20 && $0.subtype == 1 }
+
+        let status = startReply.rpk?.installPrepareStatus ?? 0
+        if status != 0 {
+            throw XiaomiBandError.rpkRejected(status)
+        }
+
+        // DataUpload type 64 (RPK)
+        installStage = "Đang khởi tạo DataUpload (.rpk)…"
+        let md5sum = MiBandCrypto.md5(rpkData)
+        let uploadReply = try await sendRequest(
+            XiaomiCommand(type: 22, subtype: 0, dataUpload: .init(request: (type: 64, md5sum: md5sum, size: UInt32(rpkData.count)))),
+            what: "DataUploadRpk"
+        ) { $0.type == 22 && $0.subtype == 0 }
+
+        guard let ack = uploadReply.dataUpload?.ack else {
+            throw XiaomiBandError.uploadRefused(999)
+        }
+        if ack.errno != 0 {
+            throw XiaomiBandError.uploadRefused(ack.errno)
+        }
+
+        let chunkSize = max(64, Int(ack.chunkSize))
+        let resume = min(Int(ack.resumePosition), rpkData.count)
+
+        var body = Data()
+        body.append(0x00)
+        body.append(64) // UPLOAD_TYPE_RPK
+        body.append(md5sum)
+        var sizeLE = UInt32(rpkData.count).littleEndian
+        withUnsafeBytes(of: &sizeLE) { body.append(contentsOf: $0) }
+        body.append(rpkData.subdata(in: resume..<rpkData.count))
+        var crcLE = MiBandCrypto.crc32(body).littleEndian
+        withUnsafeBytes(of: &crcLE) { body.append(contentsOf: $0) }
+
+        let partSize = max(32, chunkSize - 6)
+        let totalParts = (body.count + partSize - 1) / partSize
+
+        installStage = "Đang truyền app \(appTitle) lên Mi Band 9…"
+        for idx in 0..<totalParts {
+            guard peripheral?.state == .connected else { throw XiaomiBandError.connectionLost }
+            let start = idx * partSize
+            let end = min(start + partSize, body.count)
+            let part = body.subdata(in: start..<end)
+
+            var framePayload = Data(capacity: 4 + part.count)
+            var totalLE = UInt16(totalParts).littleEndian
+            var indexLE = UInt16(idx + 1).littleEndian
+            withUnsafeBytes(of: &totalLE) { framePayload.append(contentsOf: $0) }
+            withUnsafeBytes(of: &indexLE) { framePayload.append(contentsOf: $0) }
+            framePayload.append(part)
+
+            try await sendV2(channel: 2, body: framePayload, encrypt: false)
+            installProgress = Double(idx + 1) / Double(totalParts)
+        }
+
+        installStage = "Đang chờ Mi Band 9 xác nhận cài đặt app…"
+        log("✓ Đã truyền xong \(totalParts) gói .rpk. Chờ đồng hồ xác nhận…")
+        if let result = try? await sendRequest(
+            XiaomiCommand(type: 20, subtype: 2),
+            what: "AppInstallConfirm",
+            timeout: 15
+        ) { $0.type == 20 && $0.subtype == 2 } {
+            let code = result.rpk?.installResultCode ?? 0
+            if code != 0 {
+                throw XiaomiBandError.rpkRejected(code)
+            }
+        }
+        try? await Task.sleep(nanoseconds: 800_000_000)
+        try? await refreshApps()
+        installStage = "Đã cài app \(appTitle) thành công!"
+        log("✓ Đã cài app \(pkgId) lên đồng hồ!")
     }
 
     // MARK: - Watchface Installation

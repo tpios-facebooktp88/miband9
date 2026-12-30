@@ -170,6 +170,67 @@ enum VietnameseLunarCalendar {
     }
 }
 
+enum LedBorderStyle: String, CaseIterable, Identifiable, Codable {
+    case rainbow
+    case neon
+    case fire
+    case cyber
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .rainbow: return "Cầu vồng RGB"
+        case .neon: return "Neon Xanh - Tím"
+        case .fire: return "Lửa Đỏ - Vàng"
+        case .cyber: return "Cyber Cyan - Hồng"
+        }
+    }
+
+    var uiColors: [UIColor] {
+        switch self {
+        case .rainbow:
+            return [
+                UIColor(red: 1.0, green: 0.12, blue: 0.25, alpha: 1),
+                UIColor(red: 1.0, green: 0.65, blue: 0.0, alpha: 1),
+                UIColor(red: 0.15, green: 0.95, blue: 0.35, alpha: 1),
+                UIColor(red: 0.0, green: 0.85, blue: 1.0, alpha: 1),
+                UIColor(red: 0.45, green: 0.25, blue: 1.0, alpha: 1),
+                UIColor(red: 1.0, green: 0.15, blue: 0.75, alpha: 1),
+                UIColor(red: 1.0, green: 0.12, blue: 0.25, alpha: 1)
+            ]
+        case .neon:
+            return [
+                UIColor(red: 0.0, green: 0.95, blue: 0.75, alpha: 1),
+                UIColor(red: 0.0, green: 0.55, blue: 1.0, alpha: 1),
+                UIColor(red: 0.55, green: 0.15, blue: 1.0, alpha: 1),
+                UIColor(red: 0.05, green: 0.15, blue: 0.35, alpha: 0.2),
+                UIColor(red: 0.0, green: 0.95, blue: 0.75, alpha: 1)
+            ]
+        case .fire:
+            return [
+                UIColor(red: 1.0, green: 0.15, blue: 0.05, alpha: 1),
+                UIColor(red: 1.0, green: 0.55, blue: 0.0, alpha: 1),
+                UIColor(red: 1.0, green: 0.92, blue: 0.25, alpha: 1),
+                UIColor(red: 0.35, green: 0.05, blue: 0.0, alpha: 0.2),
+                UIColor(red: 1.0, green: 0.15, blue: 0.05, alpha: 1)
+            ]
+        case .cyber:
+            return [
+                UIColor(red: 0.0, green: 0.95, blue: 1.0, alpha: 1),
+                UIColor(red: 1.0, green: 0.1, blue: 0.65, alpha: 1),
+                UIColor(red: 0.65, green: 0.15, blue: 1.0, alpha: 1),
+                UIColor(red: 0.05, green: 0.15, blue: 0.25, alpha: 0.2),
+                UIColor(red: 0.0, green: 0.95, blue: 1.0, alpha: 1)
+            ]
+        }
+    }
+
+    var swiftUIColors: [Color] {
+        uiColors.map { Color($0) }
+    }
+}
+
 private struct PersistedFaceDesign: Codable {
     var showSeconds: Bool
     var showAMPM: Bool
@@ -194,6 +255,10 @@ private struct PersistedFaceDesign: Codable {
     var backgroundScale: Double
     var backgroundOffsetX: Double
     var backgroundOffsetY: Double
+    var enableLedBorder: Bool?
+    var ledBorderStyle: String?
+    var ledBorderWidth: Double?
+    var ledBorderSpeed: Double?
     var positions: [String: [Double]]
     var widgetScales: [String: Double]
     var widgetColors: [String: CodableColor]
@@ -236,6 +301,12 @@ final class FaceSettings: ObservableObject {
     @Published var backgroundScale = 1.0
     @Published var backgroundOffsetX = 0.0
     @Published var backgroundOffsetY = 0.0
+
+    // Viền LED chạy rượt đuổi
+    @Published var enableLedBorder = false
+    @Published var ledBorderStyle: LedBorderStyle = .rainbow
+    @Published var ledBorderWidth = 4.0
+    @Published var ledBorderSpeed = 1.0
 
     // Tùy chỉnh từng chức năng: Vị trí, Thu phóng, Khoảng cách, Cao/Dài, Viền, Màu sắc, Font chữ
     @Published var selectedWidget: WatchWidgetKind = .hour
@@ -540,6 +611,10 @@ final class FaceSettings: ObservableObject {
             backgroundScale: backgroundScale,
             backgroundOffsetX: backgroundOffsetX,
             backgroundOffsetY: backgroundOffsetY,
+            enableLedBorder: enableLedBorder,
+            ledBorderStyle: ledBorderStyle.rawValue,
+            ledBorderWidth: ledBorderWidth,
+            ledBorderSpeed: ledBorderSpeed,
             positions: posMap,
             widgetScales: scaleMap,
             widgetColors: colorMap,
@@ -592,6 +667,12 @@ final class FaceSettings: ObservableObject {
         backgroundScale = max(1.0, saved.backgroundScale)
         backgroundOffsetX = saved.backgroundOffsetX
         backgroundOffsetY = saved.backgroundOffsetY
+        enableLedBorder = saved.enableLedBorder ?? false
+        if let styleRaw = saved.ledBorderStyle, let style = LedBorderStyle(rawValue: styleRaw) {
+            ledBorderStyle = style
+        }
+        ledBorderWidth = saved.ledBorderWidth ?? 4.0
+        ledBorderSpeed = saved.ledBorderSpeed ?? 1.0
 
         for (raw, coords) in saved.positions where coords.count == 2 {
             if let kind = WatchWidgetKind(rawValue: raw) {
@@ -851,6 +932,47 @@ struct WatchFaceStudioPanel: View {
             Toggle("Nhãn MI BAND 9", isOn: $settings.showBrandBadge)
                 .font(.caption)
                 .tint(settings.accent)
+
+            Divider()
+
+            Text("VIỀN LED CHẠY RƯỢT ĐUỔI").font(.caption2.bold()).foregroundStyle(.secondary)
+            Toggle("Bật viền LED RGB", isOn: $settings.enableLedBorder)
+                .font(.caption)
+                .tint(settings.accent)
+
+            if settings.enableLedBorder {
+                Picker("Kiểu màu LED", selection: $settings.ledBorderStyle) {
+                    ForEach(LedBorderStyle.allCases) { style in
+                        Text(style.displayName).tag(style)
+                    }
+                }
+                .pickerStyle(.menu)
+                .font(.caption)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Độ dày viền").font(.caption2)
+                        Spacer()
+                        Text("\(Int(settings.ledBorderWidth))px")
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $settings.ledBorderWidth, in: 2...8, step: 1)
+                        .tint(settings.accent)
+                }
+
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack {
+                        Text("Tốc độ chạy").font(.caption2)
+                        Spacer()
+                        Text(String(format: "%.1fx", settings.ledBorderSpeed))
+                            .font(.caption2.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                    Slider(value: $settings.ledBorderSpeed, in: 0.5...2.5, step: 0.25)
+                        .tint(settings.accent)
+                }
+            }
         }
         .padding(10)
         .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 14))
@@ -1441,6 +1563,27 @@ struct InteractiveWatchFacePreview: View {
                     .frame(width: arcW, height: arcW)
                     .position(x: screenWidth / 2, y: screenHeight - screenWidth / 2)
                     .onTapGesture { settings.selectedWidget = .bottomBatteryArc }
+                }
+
+                // Viền LED chạy rượt đuổi (xem trước trực tiếp)
+                if settings.enableLedBorder {
+                    TimelineView(.animation(minimumInterval: 1.0 / 30.0)) { animTimeline in
+                        let angleDeg = (animTimeline.date.timeIntervalSinceReferenceDate * 180.0 * settings.ledBorderSpeed)
+                            .truncatingRemainder(dividingBy: 360.0)
+                        let strokeW = CGFloat(settings.ledBorderWidth) * scale
+                        RoundedRectangle(cornerRadius: screenWidth / 2, style: .continuous)
+                            .inset(by: strokeW / 2)
+                            .stroke(
+                                AngularGradient(
+                                    colors: settings.ledBorderStyle.swiftUIColors,
+                                    center: .center,
+                                    angle: .degrees(angleDeg)
+                                ),
+                                lineWidth: strokeW
+                            )
+                            .shadow(color: settings.ledBorderStyle.swiftUIColors.first?.opacity(0.6) ?? .clear, radius: 2)
+                    }
+                    .allowsHitTesting(false)
                 }
 
                 // Các thành phần kéo thả, thu phóng, khoảng cách, kéo dãn, viền chữ, đổi màu, đổi font

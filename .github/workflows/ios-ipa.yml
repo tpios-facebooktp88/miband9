@@ -62,6 +62,18 @@ jobs:
       - name: Show Xcode version
         run: xcodebuild -version
 
+      - name: Build DanDuong RPK
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd BandNavApp
+          npm install
+          npm run release
+          RPK_FILE=$(ls -1 dist/*.rpk | head -n 1)
+          test -s "$RPK_FILE"
+          cp "$RPK_FILE" ../MiBand9Studio/DanDuong.rpk
+          ls -lh ../MiBand9Studio/DanDuong.rpk
+
       - name: Build unsigned iOS app
         shell: bash
         run: |

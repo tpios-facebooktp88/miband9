@@ -1,0 +1,299 @@
+<template>
+  <div class="page">
+    <div class="status-row">
+      <div class="dot {{statusDot}}"></div>
+      <text class="status-text">{{statusText}}</text>
+    </div>
+
+    <div class="arrow-box {{boxTone}}">
+      <text class="arrow-glyph">{{arrowGlyph}}</text>
+      <text class="dir-label">{{dirLabel}}</text>
+    </div>
+
+    <text class="distance">{{distanceText}}</text>
+    <text class="road">{{roadText}}</text>
+
+    <div class="footer">
+      <text class="eta">{{etaText}}</text>
+    </div>
+  </div>
+</template>
+
+<script>
+import vibrator from '@system.vibrator'
+
+var interconnect = null
+try {
+  interconnect = require('@system.interconnect')
+} catch (e) {
+  interconnect = null
+}
+
+function mapDirection(dir) {
+  switch (String(dir || '').toLowerCase()) {
+    case 'left':
+      return { glyph: '↰', label: 'RẼ TRÁI', tone: 'turn' }
+    case 'right':
+      return { glyph: '↱', label: 'RẼ PHẢI', tone: 'turn' }
+    case 'slight-left':
+    case 'slight_left':
+      return { glyph: '↖', label: 'CHẾCH TRÁI', tone: 'turn' }
+    case 'slight-right':
+    case 'slight_right':
+      return { glyph: '↗', label: 'CHẾCH PHẢI', tone: 'turn' }
+    case 'uturn':
+    case 'u-turn':
+      return { glyph: '↺', label: 'QUAY ĐẦU', tone: 'warn' }
+    case 'roundabout':
+      return { glyph: '⟳', label: 'VÒNG XUYẾN', tone: 'turn' }
+    case 'arrived':
+      return { glyph: '⚑', label: 'ĐÃ ĐẾN NƠI', tone: 'arrived' }
+    case 'straight':
+    case 'up':
+      return { glyph: '↑', label: 'ĐI THẲNG', tone: 'straight' }
+    default:
+      return { glyph: '➤', label: 'DẪN ĐƯỜNG', tone: 'idle' }
+  }
+}
+
+export default {
+  private: {
+    statusDot: 'wait',
+    statusText: 'Chờ điện thoại…',
+    arrowGlyph: '➤',
+    dirLabel: 'DẪN ĐƯỜNG',
+    boxTone: 'idle',
+    distanceText: '-- m',
+    roadText: 'Mở dẫn đường trên iPhone',
+    etaText: 'Mi Band 9 Nav'
+  },
+
+  onInit(query) {
+    this.conn = null
+    this.lastStepKey = ''
+    if (query && (query.dir || query.dist || query.road)) {
+      this.applyPayload(query, false)
+    }
+    this.connect()
+  },
+
+  onShow() {
+    if (this.conn && typeof this.conn.getReadyState === 'function') {
+      var self = this
+      this.conn.getReadyState({
+        success: function (res) {
+          var st = res && (res.status !== undefined ? res.status : res.data && res.data.status)
+          if (st === 1) {
+            self.statusDot = 'ok'
+            if (self.statusText === 'Chờ điện thoại…') {
+              self.statusText = 'Đã kết nối iPhone'
+            }
+          }
+        }
+      })
+    }
+  },
+
+  onDestroy() {
+    if (this.conn) {
+      this.conn.onmessage = null
+      this.conn.onopen = null
+      this.conn.onclose = null
+      this.conn.onerror = null
+    }
+  },
+
+  connect() {
+    var self = this
+    if (!interconnect || typeof interconnect.instance !== 'function') {
+      this.statusDot = 'wait'
+      this.statusText = 'Sẵn sàng (URI)'
+      return
+    }
+    try {
+      this.conn = interconnect.instance()
+    } catch (e) {
+      this.conn = null
+    }
+    if (!this.conn) {
+      this.statusDot = 'wait'
+      this.statusText = 'Sẵn sàng (URI)'
+      return
+    }
+
+    this.conn.onopen = function () {
+      self.statusDot = 'ok'
+      self.statusText = 'Đã kết nối iPhone'
+    }
+    this.conn.onclose = function () {
+      self.statusDot = 'wait'
+      self.statusText = 'Mất kết nối iPhone'
+    }
+    this.conn.onerror = function () {
+      self.statusDot = 'err'
+      self.statusText = 'Chờ kết nối…'
+    }
+    this.conn.onmessage = function (res) {
+      self.handleMessage(res)
+    }
+    this.conn.getReadyState({
+      success: function (res) {
+        var st = res && (res.status !== undefined ? res.status : res.data && res.data.status)
+        if (st === 1) {
+          self.statusDot = 'ok'
+          self.statusText = 'Đã kết nối iPhone'
+        }
+      }
+    })
+  },
+
+  handleMessage(res) {
+    if (!res || res.data === undefined || res.data === null) return
+    var payload = res.data
+    if (typeof payload === 'string') {
+      try {
+        payload = JSON.parse(payload)
+      } catch (e) {
+        this.roadText = payload
+        return
+      }
+    }
+    this.applyPayload(payload, true)
+  },
+
+  applyPayload(p, allowVibrate) {
+    var mapped = mapDirection(p.dir)
+    this.arrowGlyph = mapped.glyph
+    this.dirLabel = p.label || mapped.label
+    this.boxTone = mapped.tone
+    this.distanceText = p.dist || '-- m'
+    this.roadText = p.road || 'Theo tuyến đường'
+    this.etaText = p.eta || 'Đang dẫn đường'
+    this.statusDot = 'ok'
+    this.statusText = 'Đang dẫn đường'
+
+    var stepKey = String(p.dir || '') + '|' + String(p.road || '')
+    if (allowVibrate && (p.vib || (stepKey !== this.lastStepKey && p.dir))) {
+      this.lastStepKey = stepKey
+      try {
+        vibrator.vibrate({ mode: mapped.tone === 'arrived' ? 'long' : 'short' })
+      } catch (e) {}
+    }
+  }
+}
+</script>
+
+<style>
+.page {
+  width: 192px;
+  height: 490px;
+  background-color: #000000;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  padding: 36px 14px 36px 14px;
+}
+
+.status-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 5px;
+  margin-right: 6px;
+}
+
+.wait {
+  background-color: #f59e0b;
+}
+
+.ok {
+  background-color: #22c55e;
+}
+
+.err {
+  background-color: #ef4444;
+}
+
+.status-text {
+  font-size: 16px;
+  color: #a3a3a3;
+}
+
+.arrow-box {
+  width: 154px;
+  height: 154px;
+  border-radius: 28px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.idle {
+  background-color: #172554;
+}
+
+.straight {
+  background-color: #064e3b;
+}
+
+.turn {
+  background-color: #0c4a6e;
+}
+
+.warn {
+  background-color: #7c2d12;
+}
+
+.arrived {
+  background-color: #14532d;
+}
+
+.arrow-glyph {
+  font-size: 72px;
+  color: #ffffff;
+  font-weight: bold;
+}
+
+.dir-label {
+  font-size: 18px;
+  color: #38bdf8;
+  font-weight: bold;
+  margin-top: 4px;
+}
+
+.distance {
+  font-size: 38px;
+  color: #ffffff;
+  font-weight: bold;
+  text-align: center;
+}
+
+.road {
+  width: 164px;
+  font-size: 20px;
+  color: #e5e5e5;
+  text-align: center;
+  lines: 3;
+  text-overflow: ellipsis;
+}
+
+.footer {
+  width: 164px;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background-color: #171717;
+  align-items: center;
+  justify-content: center;
+}
+
+.eta {
+  font-size: 16px;
+  color: #38bdf8;
+  text-align: center;
+}
+</style>

@@ -417,6 +417,7 @@ struct StudioView: View {
 
     enum ActivePicker: String, Identifiable {
         case faceFile
+        case rpkFile
         case manifestFiles
         case fontFile
         case binPreview
@@ -668,6 +669,17 @@ struct StudioView: View {
                 } onCancel: {
                     activePicker = nil
                 }
+            case .rpkFile:
+                DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: false) { urls in
+                    activePicker = nil
+                    if let url = urls.first {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            handleImportedRpk(url)
+                        }
+                    }
+                } onCancel: {
+                    activePicker = nil
+                }
             case .manifestFiles:
                 DocumentPickerView(contentTypes: [.item], allowsMultipleSelection: true) { urls in
                     activePicker = nil
@@ -773,6 +785,10 @@ struct StudioView: View {
             backgroundScale: settings.backgroundScale,
             backgroundOffsetX: settings.backgroundOffsetX,
             backgroundOffsetY: settings.backgroundOffsetY,
+            enableLedBorder: settings.enableLedBorder,
+            ledBorderStyle: settings.ledBorderStyle,
+            ledBorderWidth: settings.ledBorderWidth,
+            ledBorderSpeed: settings.ledBorderSpeed,
             positions: settings.positions,
             widgetScales: settings.widgetScales,
             widgetColors: uiColors,
@@ -871,6 +887,66 @@ struct StudioView: View {
             } catch {
                 showMessage("Lỗi đọc file: \(error.localizedDescription)")
             }
+        }
+    }
+
+    private func installBundledNavRpk() {
+        guard let url = Bundle.main.url(forResource: "DanDuong", withExtension: "rpk"),
+              let data = try? Data(contentsOf: url), !data.isEmpty else {
+            showMessage("Không tìm thấy gói DanDuong.rpk trong app. Hãy build lại qua GitHub Actions.")
+            return
+        }
+        Task {
+            do {
+                try await bluetooth.xiaomiSession.installRpk(rpkData: data)
+                showMessage("Đã cài app \"Dẫn đường\" lên Mi Band 9!")
+            } catch {
+                showMessage(error.localizedDescription)
+            }
+        }
+    }
+
+    private func launchNavApp() {
+        Task {
+            do {
+                try await bluetooth.xiaomiSession.launchApp(packageName: "com.miband9studio.nav")
+            } catch {
+                showMessage(error.localizedDescription)
+            }
+        }
+    }
+
+    private func testNavDirection() {
+        Task {
+            do {
+                try await bluetooth.xiaomiSession.sendNavigationUpdate(
+                    dir: "right",
+                    dist: "120 m",
+                    road: "Đ. Quang Trung",
+                    eta: "Còn 1.8 km · 5p",
+                    launchIfNeeded: true
+                )
+            } catch {
+                showMessage(error.localizedDescription)
+            }
+        }
+    }
+
+    private func handleImportedRpk(_ url: URL) {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        do {
+            let data = try Data(contentsOf: url)
+            Task {
+                do {
+                    try await bluetooth.xiaomiSession.installRpk(rpkData: data)
+                    showMessage("Đã cài \(url.lastPathComponent) lên Mi Band 9!")
+                } catch {
+                    showMessage(error.localizedDescription)
+                }
+            }
+        } catch {
+            showMessage("Lỗi đọc file .rpk: \(error.localizedDescription)")
         }
     }
 }
@@ -1091,6 +1167,10 @@ struct WatchfaceInstallPanel: View {
     let onInstallDesigned: () -> Void
     let onExportFace: () -> Void
     let onImportFace: () -> Void
+    let onInstallNavRpk: () -> Void
+    let onLaunchNavApp: () -> Void
+    let onTestNavDirection: () -> Void
+    let onImportRpk: () -> Void
 
     var body: some View {
         GlassCard {
@@ -1152,6 +1232,77 @@ struct WatchfaceInstallPanel: View {
                 }
                 .buttonStyle(.bordered)
                 .disabled(!session.isAuthenticated || session.isBusy)
+            }
+            Divider().padding(.vertical, 2)
+
+            Label("APP DẪN ĐƯỜNG & .RPK TRÊN MI BAND 9", systemImage: "location.north.circle.fill")
+                .font(.caption.bold()).tracking(0.8)
+
+            Button(action: onInstallNavRpk) {
+                Label("Cài app Dẫn đường (.rpk) lên Mi Band 9", systemImage: "arrow.triangle.turn.up.right.diamond.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(.blue)
+            .disabled(!session.isAuthenticated || session.isBusy)
+
+            HStack(spacing: 8) {
+                Button(action: onLaunchNavApp) {
+                    Label("Mở app Dẫn đường", systemImage: "play.circle")
+                        .font(.caption.bold())
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!session.isAuthenticated || session.isBusy)
+
+                Button(action: onTestNavDirection) {
+                    Label("Thử chỉ đường", systemImage: "arrow.turn.up.right")
+                        .font(.caption.bold())
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .disabled(!session.isAuthenticated || session.isBusy)
+            }
+
+            Button(action: onImportRpk) {
+                Label("Cài file .rpk khác từ iPhone", systemImage: "shippingbox")
+                    .font(.caption)
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(!session.isAuthenticated || session.isBusy)
+
+            if !session.installedApps.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("APP ĐÃ CÀI TRÊN VÒNG (\(session.installedApps.count))")
+                        .font(.caption2.bold())
+                        .foregroundStyle(.secondary)
+                    ForEach(session.installedApps) { app in
+                        HStack(spacing: 8) {
+                            Text(app.name)
+                                .font(.caption2.bold())
+                                .lineLimit(1)
+                            Spacer()
+                            Button("Mở") {
+                                Task { try? await session.launchApp(packageName: app.id, sha: app.sha) }
+                            }
+                            .font(.caption2)
+                            if app.canRemove {
+                                Button("Xóa", role: .destructive) {
+                                    Task { try? await session.deleteApp(app) }
+                                }
+                                .font(.caption2)
+                            }
+                        }
+                    }
+                }
+                .padding(10)
+                .background(Color(uiColor: .tertiarySystemBackground), in: RoundedRectangle(cornerRadius: 10))
+            }
+
+            if !session.isAuthenticated {
+                Text("Hãy kết nối BLE và xác thực Auth Key ở bảng trên để bật nút cài đặt trực tiếp lên đồng hồ.")
+                    .font(.caption2).foregroundStyle(.secondary)
             }
         }
     }

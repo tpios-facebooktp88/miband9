@@ -47,6 +47,10 @@ struct Band9FaceCompiler {
         var backgroundScale: Double = 1.0
         var backgroundOffsetX: Double = 0.0
         var backgroundOffsetY: Double = 0.0
+        var enableLedBorder: Bool = false
+        var ledBorderStyle: LedBorderStyle = .rainbow
+        var ledBorderWidth: Double = 4.0
+        var ledBorderSpeed: Double = 1.0
         var positions: [WatchWidgetKind: CGPoint] = [:]
         var widgetScales: [WatchWidgetKind: Double] = [:]
         var widgetColors: [WatchWidgetKind: UIColor] = [:]
@@ -99,6 +103,7 @@ struct Band9FaceCompiler {
             case image(Data)
             case number(valueSrc: UInt16, digits: UInt8, alignment: UInt8, blanking: UInt8, spacing: UInt8, frames: [Data])
             case list(indexSrc: UInt16, values: [Int32], frames: [Data])
+            case animation(delayMs: UInt16, repeatCount: UInt16, frames: [Data])
         }
         let kind: Kind
         let x: Int16
@@ -160,6 +165,25 @@ struct Band9FaceCompiler {
         // 1. Background (192x490)
         let bgData = try renderBackground(config: config)
         widgets.append(CompiledWidget(kind: .image(bgData), x: 0, y: 0, glyphWidth: 192))
+
+        // 1b. Chasing LED Border Animation (kind 4)
+        if config.enableLedBorder {
+            let frameCount = 12
+            let frames = try (0..<frameCount).map { idx in
+                try renderLedBorderFrame(
+                    style: config.ledBorderStyle,
+                    lineWidth: CGFloat(config.ledBorderWidth),
+                    phase: Double(idx) / Double(frameCount)
+                )
+            }
+            let delayMs = UInt16(max(40, min(200, Int((90.0 / max(0.5, config.ledBorderSpeed)).rounded()))))
+            widgets.append(CompiledWidget(
+                kind: .animation(delayMs: delayMs, repeatCount: 0, frames: frames),
+                x: 0,
+                y: 0,
+                glyphWidth: 192
+            ))
+        }
 
         // 2. Weekday (Index_Src 0x2012)
         if config.showWeekday {
@@ -593,8 +617,14 @@ struct Band9FaceCompiler {
 
     private static func packV2FaceClean(faceId: String, titleBytes: Data, widgets: [CompiledWidget], previewData: Data) -> Data {
         let imageCount = widgets.filter { if case .image = $0.kind { return true }; return false }.count
+        let animCount = widgets.filter { if case .animation = $0.kind { return true }; return false }.count
         let listCount = widgets.filter { if case .image = $0.kind { return false }; return true }.count
-        let widgetCount = listCount
+        let widgetCount = widgets.filter {
+            switch $0.kind {
+            case .number, .list: return true
+            case .image, .animation: return false
+            }
+        }.count
 
         var data = Data(count: 168 + 88)
 
@@ -637,7 +667,7 @@ struct Band9FaceCompiler {
 
         let h = 168
         writeU32(h + 4, 0xFFFFFFFF)
-        let counts: [Int: Int] = [0: widgets.count, 2: imageCount, 3: listCount, 7: widgetCount]
+        let counts: [Int: Int] = [0: widgets.count, 2: imageCount, 3: listCount, 4: animCount, 7: widgetCount]
         var tables: [Int: Int] = [:]
         for kind in 0..<10 {
             let count = counts[kind] ?? 0
@@ -660,10 +690,20 @@ struct Band9FaceCompiler {
         var widgetIds: [Int: UInt32] = [:]
         var widgetPositions: [Int: Int] = [:]
         var wIdx = 0
+        var animIds: [Int: UInt32] = [:]
+        var animPositions: [Int: Int] = [:]
+        var aIdx = 0
         for (i, w) in widgets.enumerated() {
             switch w.kind {
             case .image:
                 continue
+            case .animation:
+                let ident = (UInt32(4) << 24) | UInt32(aIdx)
+                let pos = allocate(Data(count: 12))
+                writeIndexRecord(table: tables[4]!, index: aIdx, ident: ident, pos: pos, size: 12)
+                animIds[i] = ident
+                animPositions[i] = pos
+                aIdx += 1
             case .number:
                 let ident = (UInt32(7) << 24) | UInt32(wIdx)
                 let pos = allocate(Data(count: 20))
@@ -701,6 +741,7 @@ struct Band9FaceCompiler {
             switch w.kind {
             case .number(_, _, _, _, _, let f): frames = f
             case .list(_, _, let f): frames = f
+            case .animation(_, _, let f): frames = f
             case .image: continue
             }
             let payload = encodeImageListResource(frames)
@@ -728,6 +769,12 @@ struct Band9FaceCompiler {
             switch w.kind {
             case .image:
                 writeU32(e, imageIds[i]!)
+            case .animation(let delayMs, let repeatCount, _):
+                writeU32(e, animIds[i]!)
+                let ap = animPositions[i]!
+                writeU32(ap, listIds[i]!)
+                writeU16(ap + 6, delayMs)
+                writeU16(ap + 8, repeatCount)
             case .number(let valueSrc, let digits, let alignment, let blanking, let spacing, _):
                 writeU32(e, widgetIds[i]!)
                 let wp = widgetPositions[i]!
@@ -1072,6 +1119,69 @@ struct Band9FaceCompiler {
         return try encodeImageToRLE(img)
     }
 
+    private static func interpolatedColor(in palette: [UIColor], at t: Double) -> UIColor {
+        guard palette.count >= 2 else { return palette.first ?? .white }
+        let wrapped = t - floor(t)
+        let scaled = wrapped * Double(palette.count - 1)
+        let idx = min(palette.count - 2, max(0, Int(scaled)))
+        let frac = CGFloat(scaled - Double(idx))
+        var r1: CGFloat = 0, g1: CGFloat = 0, b1: CGFloat = 0, a1: CGFloat = 1
+        var r2: CGFloat = 0, g2: CGFloat = 0, b2: CGFloat = 0, a2: CGFloat = 1
+        palette[idx].getRed(&r1, green: &g1, blue: &b1, alpha: &a1)
+        palette[idx + 1].getRed(&r2, green: &g2, blue: &b2, alpha: &a2)
+        return UIColor(
+            red: r1 + (r2 - r1) * frac,
+            green: g1 + (g2 - g1) * frac,
+            blue: b1 + (b2 - b1) * frac,
+            alpha: a1 + (a2 - a1) * frac
+        )
+    }
+
+    private static func drawLedBorder(in cgCtx: CGContext, size: CGSize, style: LedBorderStyle, lineWidth: CGFloat, phase: Double) {
+        let inset = lineWidth / 2
+        let rect = CGRect(x: inset, y: inset, width: size.width - lineWidth, height: size.height - lineWidth)
+        let path = UIBezierPath(roundedRect: rect, cornerRadius: max(4, (size.width / 2) - inset))
+
+        cgCtx.saveGState()
+        cgCtx.addPath(path.cgPath)
+        cgCtx.setLineWidth(lineWidth)
+        cgCtx.replacePathWithStrokedPath()
+        cgCtx.clip()
+
+        let center = CGPoint(x: size.width / 2, y: size.height / 2)
+        let radius = hypot(size.width / 2, size.height / 2) + 8
+        let segments = 60
+        let palette = style.uiColors
+
+        for i in 0..<segments {
+            let a0 = CGFloat(i) * (2 * .pi / CGFloat(segments))
+            let a1 = CGFloat(i + 1) * (2 * .pi / CGFloat(segments)) + 0.015
+            let t = (Double(i) / Double(segments)) - phase
+            let col = interpolatedColor(in: palette, at: t)
+
+            cgCtx.setFillColor(col.cgColor)
+            cgCtx.beginPath()
+            cgCtx.move(to: center)
+            cgCtx.addLine(to: CGPoint(x: center.x + cos(a0) * radius, y: center.y + sin(a0) * radius))
+            cgCtx.addLine(to: CGPoint(x: center.x + cos(a1) * radius, y: center.y + sin(a1) * radius))
+            cgCtx.closePath()
+            cgCtx.fillPath()
+        }
+        cgCtx.restoreGState()
+    }
+
+    private static func renderLedBorderFrame(style: LedBorderStyle, lineWidth: CGFloat, phase: Double) throws -> Data {
+        let size = CGSize(width: 192, height: 490)
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = false
+        let renderer = UIGraphicsImageRenderer(size: size, format: format)
+        let img = renderer.image { ctx in
+            drawLedBorder(in: ctx.cgContext, size: size, style: style, lineWidth: lineWidth, phase: phase)
+        }
+        return try encodeImageToRLE(img)
+    }
+
     private static func renderPreview(config: DesignConfig) throws -> Data {
         let size = CGSize(width: 192, height: 490)
         let format = UIGraphicsImageRendererFormat()
@@ -1080,6 +1190,9 @@ struct Band9FaceCompiler {
         let renderer = UIGraphicsImageRenderer(size: size, format: format)
         let img = renderer.image { ctx in
             drawBackgroundLayer(in: ctx, size: size, config: config)
+            if config.enableLedBorder {
+                drawLedBorder(in: ctx.cgContext, size: size, style: config.ledBorderStyle, lineWidth: CGFloat(config.ledBorderWidth), phase: 0)
+            }
 
             let p = NSMutableParagraphStyle()
             p.alignment = .center

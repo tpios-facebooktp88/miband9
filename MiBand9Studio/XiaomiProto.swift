@@ -112,12 +112,21 @@ struct XiaomiWatchfaceItem: Identifiable, Equatable {
     let canDelete: Bool
 }
 
+struct XiaomiAppItem: Identifiable {
+    let id: String
+    let sha: Data
+    let versionCode: UInt32
+    let canRemove: Bool
+    let name: String
+}
+
 struct XiaomiCommand {
     var type: UInt32
     var subtype: UInt32?
     var auth: Account?
     var system: System?
     var watchface: Watchface?
+    var rpk: Rpk?
     var dataUpload: DataUpload?
     var status: UInt32?
 
@@ -186,9 +195,27 @@ struct XiaomiCommand {
         var installStart: (id: String, size: UInt32)?
     }
 
+    struct Rpk {
+        var appList: [XiaomiAppItem] = []
+        var installRequest: (packageName: String, versionCode: UInt32, packageSize: UInt32)?
+        var installPrepareStatus: UInt32?
+        var installResultCode: UInt32?
+        var basicInfo: (packageName: String, fingerprint: Data)?
+        var launchInfo: (packageName: String, fingerprint: Data, uri: String)?
+        var appStatus: (packageName: String, fingerprint: Data, status: UInt32)?
+        var messageContent: (packageName: String, fingerprint: Data, content: Data)?
+    }
+
     struct DataUpload {
         var request: (type: UInt32, md5sum: Data, size: UInt32)?
         var ack: (md5sum: Data?, errno: UInt32, resumePosition: UInt32, chunkSize: UInt32)?
+    }
+
+    private func encodeBasicInfo(packageName: String, fingerprint: Data) -> Data {
+        var bw = ProtoWriter()
+        bw.writeString(1, packageName)
+        bw.writeBytes(2, fingerprint)
+        return bw.data
     }
 
     func encode() -> Data {
@@ -223,6 +250,38 @@ struct XiaomiCommand {
             }
             w.writeBytes(6, ww.data)
         }
+        if let rpk {
+            var rw = ProtoWriter()
+            if let req = rpk.installRequest {
+                var iw = ProtoWriter()
+                iw.writeString(1, req.packageName)
+                iw.writeUInt32(2, req.versionCode)
+                iw.writeUInt32(3, req.packageSize)
+                rw.writeBytes(2, iw.data)
+            }
+            if let basic = rpk.basicInfo {
+                rw.writeBytes(5, encodeBasicInfo(packageName: basic.packageName, fingerprint: basic.fingerprint))
+            }
+            if let launch = rpk.launchInfo {
+                var lw = ProtoWriter()
+                lw.writeBytes(1, encodeBasicInfo(packageName: launch.packageName, fingerprint: launch.fingerprint))
+                lw.writeString(2, launch.uri)
+                rw.writeBytes(6, lw.data)
+            }
+            if let st = rpk.appStatus {
+                var sw = ProtoWriter()
+                sw.writeBytes(1, encodeBasicInfo(packageName: st.packageName, fingerprint: st.fingerprint))
+                sw.writeUInt32(2, st.status)
+                rw.writeBytes(8, sw.data)
+            }
+            if let msg = rpk.messageContent {
+                var mw = ProtoWriter()
+                mw.writeBytes(1, encodeBasicInfo(packageName: msg.packageName, fingerprint: msg.fingerprint))
+                mw.writeBytes(2, msg.content)
+                rw.writeBytes(9, mw.data)
+            }
+            w.writeBytes(22, rw.data)
+        }
         if let du = dataUpload, let req = du.request {
             var dw = ProtoWriter()
             var rw = ProtoWriter()
@@ -243,6 +302,7 @@ struct XiaomiCommand {
         var auth: Account?
         var system: System?
         var watchface: Watchface?
+        var rpk: Rpk?
         var dataUpload: DataUpload?
         var status: UInt32?
 
@@ -253,13 +313,14 @@ struct XiaomiCommand {
             case 3: auth = decodeAccount(f.bytes)
             case 4: system = decodeSystem(f.bytes)
             case 6: watchface = decodeWatchface(f.bytes)
+            case 22: rpk = decodeRpk(f.bytes)
             case 24: dataUpload = decodeDataUpload(f.bytes)
             case 100: status = UInt32(truncatingIfNeeded: f.varint)
             default: break
             }
         }
         guard let type else { return nil }
-        return XiaomiCommand(type: type, subtype: subtype, auth: auth, system: system, watchface: watchface, dataUpload: dataUpload, status: status)
+        return XiaomiCommand(type: type, subtype: subtype, auth: auth, system: system, watchface: watchface, rpk: rpk, dataUpload: dataUpload, status: status)
     }
 
     private static func decodeAccount(_ data: Data) -> Account {
@@ -347,6 +408,51 @@ struct XiaomiCommand {
             }
         }
         return wf
+    }
+
+    private static func decodeRpk(_ data: Data) -> Rpk {
+        var rpk = Rpk()
+        for f in ProtoReader.parse(data) {
+            switch f.fieldNumber {
+            case 1:
+                for lf in ProtoReader.parse(f.bytes) where lf.fieldNumber == 1 {
+                    var id = ""
+                    var sha = Data()
+                    var versionCode: UInt32 = 1
+                    var canRemove = true
+                    var name = ""
+                    for af in ProtoReader.parse(lf.bytes) {
+                        switch af.fieldNumber {
+                        case 1: id = String(data: af.bytes, encoding: .utf8) ?? ""
+                        case 2: sha = af.bytes
+                        case 3: versionCode = UInt32(truncatingIfNeeded: af.varint)
+                        case 4: canRemove = af.varint != 0
+                        case 5: name = String(data: af.bytes, encoding: .utf8) ?? ""
+                        default: break
+                        }
+                    }
+                    if !id.isEmpty {
+                        rpk.appList.append(XiaomiAppItem(
+                            id: id,
+                            sha: sha,
+                            versionCode: versionCode,
+                            canRemove: canRemove,
+                            name: name.isEmpty ? id : name
+                        ))
+                    }
+                }
+            case 3:
+                for rf in ProtoReader.parse(f.bytes) where rf.fieldNumber == 1 {
+                    rpk.installPrepareStatus = UInt32(truncatingIfNeeded: rf.varint)
+                }
+            case 4:
+                for rf in ProtoReader.parse(f.bytes) where rf.fieldNumber == 1 {
+                    rpk.installResultCode = UInt32(truncatingIfNeeded: rf.varint)
+                }
+            default: break
+            }
+        }
+        return rpk
     }
 
     private static func decodeDataUpload(_ data: Data) -> DataUpload {
