@@ -350,6 +350,7 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
 enum StudioTab: String, CaseIterable, Identifiable {
     case design = "Thiết kế"
     case install = "Cài đặt"
+    case watch = "Đồng hồ"
     case connect = "Kết nối"
 
     var id: String { rawValue }
@@ -357,6 +358,7 @@ enum StudioTab: String, CaseIterable, Identifiable {
         switch self {
         case .design: return "paintbrush.pointed.fill"
         case .install: return "arrow.down.app.fill"
+        case .watch: return "applewatch"
         case .connect: return "dot.radiowaves.left.and.right"
         }
     }
@@ -575,6 +577,19 @@ struct StudioView: View {
                     }
                     .transition(.opacity)
 
+                case .watch:
+                    WatchNavigationTab(
+                        manager: bluetooth,
+                        session: bluetooth.xiaomiSession,
+                        accent: settings.accent,
+                        onGoToConnect: {
+                            withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                                selectedTab = .connect
+                            }
+                        }
+                    )
+                    .transition(.opacity)
+
                 case .connect:
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 18) {
@@ -596,7 +611,7 @@ struct StudioView: View {
                                 onError: { showMessage($0) }
                             )
 
-                            Text("MiBand 9 Studio · v0.4.2")
+                            Text("MiBand 9 Studio · v0.4.2 (15)")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
 
