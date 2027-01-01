@@ -561,7 +561,7 @@ struct Band9FaceCompiler {
         var wIdx = 0
         for (i, w) in widgets.enumerated() {
             switch w.kind {
-            case .image:
+            case .image, .animation:
                 continue
             case .number:
                 let ident = (UInt32(7) << 24) | UInt32(wIdx)
@@ -599,6 +599,7 @@ struct Band9FaceCompiler {
             switch w.kind {
             case .number(_, _, _, _, _, let f): frames = f
             case .list(_, _, let f): frames = f
+            case .animation(_, _, let f): frames = f
             case .image: continue
             }
             let ident = (UInt32(3) << 24) | UInt32(lstIdx)
