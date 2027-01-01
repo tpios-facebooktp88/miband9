@@ -192,7 +192,7 @@ struct Band9FaceCompiler {
 
         // 3. Hour & Minute & Seconds & AM/PM
         let hourScale = config.scale(for: .hour)
-        let hourFontSize = max(CGFloat(24), min(CGFloat(96), 46.5 * CGFloat(config.timeScale) * hourScale))
+        let hourFontSize = max(CGFloat(24), min(CGFloat(160), 46.5 * CGFloat(config.timeScale) * hourScale))
         let hourUIFont = CustomFontManager.uiFont(for: config.fontKey(for: .hour), size: hourFontSize, weight: .light)
         let hourSX = config.scaleX(for: .hour)
         let hourSY = config.scaleY(for: .hour)
@@ -213,7 +213,7 @@ struct Band9FaceCompiler {
         ))
 
         let minScale = config.scale(for: .minute)
-        let minFontSize = max(CGFloat(24), min(CGFloat(96), 46.5 * CGFloat(config.timeScale) * minScale))
+        let minFontSize = max(CGFloat(24), min(CGFloat(160), 46.5 * CGFloat(config.timeScale) * minScale))
         let minUIFont = CustomFontManager.uiFont(for: config.fontKey(for: .minute), size: minFontSize, weight: .light)
         let minSX = config.scaleX(for: .minute)
         let minSY = config.scaleY(for: .minute)
@@ -1110,7 +1110,7 @@ struct Band9FaceCompiler {
                 )
             }
 
-            let hourFontSize = max(CGFloat(24), min(CGFloat(96), 46.5 * CGFloat(config.timeScale) * config.scale(for: .hour)))
+            let hourFontSize = max(CGFloat(24), min(CGFloat(160), 46.5 * CGFloat(config.timeScale) * config.scale(for: .hour)))
             drawCentered(
                 "10",
                 kind: .hour,
@@ -1120,7 +1120,7 @@ struct Band9FaceCompiler {
                 height: hourFontSize * 1.2
             )
 
-            let minFontSize = max(CGFloat(24), min(CGFloat(96), 46.5 * CGFloat(config.timeScale) * config.scale(for: .minute)))
+            let minFontSize = max(CGFloat(24), min(CGFloat(160), 46.5 * CGFloat(config.timeScale) * config.scale(for: .minute)))
             drawCentered(
                 "09",
                 kind: .minute,
