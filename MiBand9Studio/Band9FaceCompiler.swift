@@ -172,7 +172,7 @@ struct Band9FaceCompiler {
             let wdFont = config.fontKey(for: .weekday)
             let wdFontSize = 12.4 * s
             let wdUIFont = CustomFontManager.uiFont(for: wdFont, size: wdFontSize, weight: .semibold)
-            let weekdayNames = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"]
+            let weekdayNames = ["Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"]
             let maxMeasuredW = weekdayNames.map { measureTextSize($0, font: wdUIFont, kern: sp).width }.max() ?? 60
             let pad = Int((sw * 2).rounded(.up)) + 4
             let wdW = max(36, Int((maxMeasuredW * sx).rounded(.up)) + pad)

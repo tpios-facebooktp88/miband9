@@ -1396,8 +1396,8 @@ struct InteractiveWatchFacePreview: View {
                 }
 
                 draggableWidget(.weekday) { color, fKey, wScale, spacing in
-                    let wdIndex = Calendar.current.component(.weekday, from: date) // 1 = CN, 2 = Thứ 2...
-                    let vnWeekdays = ["Chủ nhật", "Thứ 2", "Thứ 3", "Thứ 4", "Thứ 5", "Thứ 6", "Thứ 7"]
+                    let wdIndex = Calendar.current.component(.weekday, from: date) // 1 = CN, 2 = Thứ hai...
+                    let vnWeekdays = ["Chủ nhật", "Thứ hai", "Thứ ba", "Thứ tư", "Thứ năm", "Thứ sáu", "Thứ bảy"]
                     let wdText = vnWeekdays[(wdIndex - 1) % 7]
                     Text(wdText)
                         .font(CustomFontManager.swiftUIFont(for: fKey, size: 8.5 * fontScale * wScale, weight: .semibold))
@@ -1631,25 +1631,25 @@ struct InteractiveWatchFacePreview: View {
             .onTapGesture {
                 settings.selectedWidget = kind
             }
-                .gesture(
-                    DragGesture(minimumDistance: 1)
-                        .onChanged { value in
-                            guard !settings.isDragLocked else { return }
-                            settings.selectedWidget = kind
-                            if dragStartPositions[kind] == nil {
-                                dragStartPositions[kind] = pos
-                            }
-                            let start = dragStartPositions[kind] ?? pos
-                            let next = CGPoint(
-                                x: start.x + value.translation.width / scale,
-                                y: start.y + value.translation.height / scale
-                            )
-                            settings.setPosition(next, for: kind)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        guard !settings.isDragLocked else { return }
+                        settings.selectedWidget = kind
+                        if dragStartPositions[kind] == nil {
+                            dragStartPositions[kind] = pos
                         }
-                        .onEnded { _ in
-                            dragStartPositions[kind] = nil
-                        }
-                )
+                        let start = dragStartPositions[kind] ?? pos
+                        let next = CGPoint(
+                            x: start.x + value.translation.width / scale,
+                            y: start.y + value.translation.height / scale
+                        )
+                        settings.setPosition(next, for: kind)
+                    }
+                    .onEnded { _ in
+                        dragStartPositions[kind] = nil
+                    }
+            )
         }
     }
 }
