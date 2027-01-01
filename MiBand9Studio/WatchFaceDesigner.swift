@@ -255,6 +255,22 @@ final class FaceSettings: ObservableObject {
     // Xem trước file .bin / .face từ iPhone
     @Published var importedBinPreview: ParsedWatchFace?
 
+    private struct FaceSnapshot {
+        let positions: [WatchWidgetKind: CGPoint]
+        let widgetScales: [WatchWidgetKind: Double]
+        let widgetColors: [WatchWidgetKind: CodableColor]
+        let widgetFonts: [WatchWidgetKind: String]
+        let widgetLetterSpacings: [WatchWidgetKind: Double]
+        let widgetScaleX: [WatchWidgetKind: Double]
+        let widgetScaleY: [WatchWidgetKind: Double]
+        let widgetStrokeWidths: [WatchWidgetKind: Double]
+        let widgetStrokeColors: [WatchWidgetKind: CodableColor]
+        let timeScale: Double
+    }
+
+    @Published private var undoStack: [FaceSnapshot] = []
+    var canUndo: Bool { !undoStack.isEmpty }
+
     private var saveCancellable: AnyCancellable?
     private var isRestoring = false
 
@@ -276,6 +292,39 @@ final class FaceSettings: ObservableObject {
             }
     }
 
+    func recordUndo() {
+        let snap = FaceSnapshot(
+            positions: positions,
+            widgetScales: widgetScales,
+            widgetColors: widgetColors,
+            widgetFonts: widgetFonts,
+            widgetLetterSpacings: widgetLetterSpacings,
+            widgetScaleX: widgetScaleX,
+            widgetScaleY: widgetScaleY,
+            widgetStrokeWidths: widgetStrokeWidths,
+            widgetStrokeColors: widgetStrokeColors,
+            timeScale: timeScale
+        )
+        undoStack.append(snap)
+        if undoStack.count > 40 {
+            undoStack.removeFirst(undoStack.count - 40)
+        }
+    }
+
+    func undo() {
+        guard let prev = undoStack.popLast() else { return }
+        positions = prev.positions
+        widgetScales = prev.widgetScales
+        widgetColors = prev.widgetColors
+        widgetFonts = prev.widgetFonts
+        widgetLetterSpacings = prev.widgetLetterSpacings
+        widgetScaleX = prev.widgetScaleX
+        widgetScaleY = prev.widgetScaleY
+        widgetStrokeWidths = prev.widgetStrokeWidths
+        widgetStrokeColors = prev.widgetStrokeColors
+        timeScale = prev.timeScale
+    }
+
     func position(for kind: WatchWidgetKind) -> CGPoint {
         positions[kind] ?? kind.defaultPosition
     }
@@ -287,6 +336,7 @@ final class FaceSettings: ObservableObject {
     }
 
     func nudge(_ kind: WatchWidgetKind, dx: CGFloat, dy: CGFloat) {
+        recordUndo()
         let current = position(for: kind)
         setPosition(CGPoint(x: current.x + dx, y: current.y + dy), for: kind)
     }
@@ -1298,13 +1348,14 @@ struct WatchFaceStudioPanel: View {
                     .tint(settings.isDragLocked ? .orange : settings.accent)
 
                     Button {
-                        settings.resetPositions()
+                        settings.undo()
                     } label: {
                         Image(systemName: "arrow.counterclockwise")
                             .font(.caption2)
                     }
                     .buttonStyle(.bordered)
                     .controlSize(.mini)
+                    .disabled(!settings.canUndo)
                 }
             }
         }
@@ -1606,6 +1657,7 @@ struct InteractiveWatchFacePreview: View {
                             DragGesture(minimumDistance: 0)
                                 .onChanged { value in
                                     if dragStartScales[kind] == nil {
+                                        settings.recordUndo()
                                         dragStartScales[kind] = settings.scale(for: kind)
                                     }
                                     let base = dragStartScales[kind] ?? 1.0
@@ -1702,6 +1754,7 @@ struct InteractiveWatchFacePreview: View {
                         settings.selectedWidget = kind
                         activeDragKind = kind
                         if dragStartPositions[kind] == nil {
+                            settings.recordUndo()
                             dragStartPositions[kind] = pos
                         }
                         let start = dragStartPositions[kind] ?? pos
