@@ -75,6 +75,8 @@ enum WatchWidgetKind: String, CaseIterable, Identifiable, Codable {
         case .weather: return "Thời tiết (°C)"
         case .bluetooth: return "Trạng thái Bluetooth"
         case .brandBadge: return "Nhãn Mi Band 9"
+        case .topBatteryArc: return "Cung pin (trên)"
+        case .bottomBatteryArc: return "Cung pin (dưới)"
         }
     }
 
