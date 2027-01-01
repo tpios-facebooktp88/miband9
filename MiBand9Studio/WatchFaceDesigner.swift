@@ -52,6 +52,8 @@ enum WatchWidgetKind: String, CaseIterable, Identifiable, Codable {
     case weather
     case bluetooth
     case brandBadge
+    case topBatteryArc
+    case bottomBatteryArc
 
     var id: String { rawValue }
 
@@ -94,6 +96,8 @@ enum WatchWidgetKind: String, CaseIterable, Identifiable, Codable {
         case .weather: return "Thời tiết"
         case .bluetooth: return "Bluetooth"
         case .brandBadge: return "Nhãn"
+        case .topBatteryArc: return "Cung pin trên"
+        case .bottomBatteryArc: return "Cung pin dưới"
         }
     }
 
@@ -112,6 +116,7 @@ enum WatchWidgetKind: String, CaseIterable, Identifiable, Codable {
         case .weather: return "cloud.sun.fill"
         case .bluetooth: return "wave.3.right"
         case .brandBadge: return "tag"
+        case .topBatteryArc, .bottomBatteryArc: return "circle.dashed"
         }
     }
 
@@ -133,6 +138,8 @@ enum WatchWidgetKind: String, CaseIterable, Identifiable, Codable {
         case .standing: return CGPoint(x: 52, y: 424)
         case .weather: return CGPoint(x: 140, y: 424)
         case .brandBadge: return CGPoint(x: 96, y: 452)
+        case .topBatteryArc: return CGPoint(x: 96, y: 96)
+        case .bottomBatteryArc: return CGPoint(x: 96, y: 394)
         }
     }
 }
@@ -176,6 +183,8 @@ private struct PersistedFaceDesign: Codable {
     var showWeather: Bool
     var showBluetooth: Bool
     var showBrandBadge: Bool
+    var showTopBatteryArc: Bool?
+    var showBottomBatteryArc: Bool?
     var timeScale: Double
     var accent: CodableColor
     var backgroundColor: CodableColor
@@ -213,6 +222,8 @@ final class FaceSettings: ObservableObject {
     @Published var showWeather = false
     @Published var showBluetooth = false
     @Published var showBrandBadge = true
+    @Published var showTopBatteryArc = false
+    @Published var showBottomBatteryArc = false
 
     // Giao diện & Ảnh nền
     @Published var timeScale = 1.0
@@ -305,6 +316,10 @@ final class FaceSettings: ObservableObject {
             return Color.white.opacity(0.88)
         case .battery:
             return .white
+        case .topBatteryArc:
+            return Color(red: 0.22, green: 0.92, blue: 0.48)
+        case .bottomBatteryArc:
+            return Color(red: 0.16, green: 0.56, blue: 1.0)
         case .heartRate:
             return .white
         case .brandBadge:
@@ -424,6 +439,8 @@ final class FaceSettings: ObservableObject {
         case .weather: return showWeather
         case .bluetooth: return showBluetooth
         case .brandBadge: return showBrandBadge
+        case .topBatteryArc: return showTopBatteryArc
+        case .bottomBatteryArc: return showBottomBatteryArc
         }
     }
 
@@ -462,6 +479,8 @@ final class FaceSettings: ObservableObject {
             showWeather: showWeather,
             showBluetooth: showBluetooth,
             showBrandBadge: showBrandBadge,
+            showTopBatteryArc: showTopBatteryArc,
+            showBottomBatteryArc: showBottomBatteryArc,
             timeScale: timeScale,
             accent: CodableColor(color: accent),
             backgroundColor: CodableColor(color: backgroundColor),
@@ -512,6 +531,8 @@ final class FaceSettings: ObservableObject {
         showWeather = saved.showWeather
         showBluetooth = saved.showBluetooth
         showBrandBadge = saved.showBrandBadge
+        showTopBatteryArc = saved.showTopBatteryArc ?? false
+        showBottomBatteryArc = saved.showBottomBatteryArc ?? false
         timeScale = saved.timeScale
         accent = saved.accent.swiftUIColor
         backgroundColor = saved.backgroundColor.swiftUIColor
@@ -809,6 +830,8 @@ struct WatchFaceStudioPanel: View {
             Group {
                 Text("HỆ THỐNG & TIỆN ÍCH").font(.caption2.bold()).foregroundStyle(.secondary)
                 widgetToggleRow("Pin (%)", kind: .battery, isOn: $settings.showBattery)
+                widgetToggleRow("Cung pin (trên)", kind: .topBatteryArc, isOn: $settings.showTopBatteryArc)
+                widgetToggleRow("Cung pin (dưới)", kind: .bottomBatteryArc, isOn: $settings.showBottomBatteryArc)
                 widgetToggleRow("Thời tiết", kind: .weather, isOn: $settings.showWeather)
                 widgetToggleRow("Bluetooth", kind: .bluetooth, isOn: $settings.showBluetooth)
             }
