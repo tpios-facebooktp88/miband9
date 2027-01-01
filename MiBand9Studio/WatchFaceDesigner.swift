@@ -1215,10 +1215,10 @@ struct WatchFaceStudioPanel: View {
 
     private var rightWatchPreviewColumn: some View {
         let selectedPos = settings.position(for: settings.selectedWidget)
-        let previewW: CGFloat = 116
-        let previewH: CGFloat = 296
+        let previewW: CGFloat = 156
+        let previewH: CGFloat = 398
         let screenCornerRadius: CGFloat = previewW / 2
-        let bezelCornerRadius: CGFloat = (previewW + 5) / 2
+        let bezelCornerRadius: CGFloat = (previewW + 14) / 2
         return VStack(spacing: 6) {
             ZStack {
                 if let binFace = settings.importedBinPreview {
@@ -1232,16 +1232,20 @@ struct WatchFaceStudioPanel: View {
                         .frame(width: previewW, height: previewH)
                 }
             }
-            .padding(2.5)
+            .overlay(
+                RoundedRectangle(cornerRadius: screenCornerRadius, style: .continuous)
+                    .stroke(Color.white.opacity(0.14), lineWidth: 0.8)
+            )
+            .padding(7)
             .background(
                 RoundedRectangle(cornerRadius: bezelCornerRadius, style: .continuous)
-                    .fill(Color(white: 0.14))
+                    .fill(Color(white: 0.06))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: bezelCornerRadius, style: .continuous)
-                    .stroke(Color.white.opacity(0.22), lineWidth: 1.0)
+                    .stroke(Color.white.opacity(0.24), lineWidth: 1.2)
             )
-            .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
+            .shadow(color: .black.opacity(0.45), radius: 10, y: 5)
 
             if let binFace = settings.importedBinPreview {
                 VStack(spacing: 3) {
@@ -1299,7 +1303,7 @@ struct WatchFaceStudioPanel: View {
                 }
             }
         }
-        .frame(width: 126)
+        .frame(width: 174)
         .clipped()
         .contentShape(Rectangle())
     }
@@ -1308,9 +1312,10 @@ struct WatchFaceStudioPanel: View {
 struct InteractiveWatchFacePreview: View {
     @ObservedObject var settings: FaceSettings
     @State private var dragStartPositions: [WatchWidgetKind: CGPoint] = [:]
+    @State private var dragStartScales: [WatchWidgetKind: Double] = [:]
 
-    private let screenWidth: CGFloat = 116
-    private let screenHeight: CGFloat = 296
+    private let screenWidth: CGFloat = 156
+    private let screenHeight: CGFloat = 398
 
     private var scale: CGFloat { screenWidth / 192.0 }
     private var fontScale: CGFloat { screenWidth / 132.0 }
@@ -1336,6 +1341,41 @@ struct InteractiveWatchFacePreview: View {
                         .overlay(Color.black.opacity(settings.backgroundDim))
                 } else {
                     settings.backgroundColor
+                }
+
+                // Khung cung pin trên & dưới bám sát viền cong màn hình thực tế
+                if settings.showTopBatteryArc {
+                    let arcW = screenWidth - 14 * scale
+                    let strokeW = 7.5 * scale
+                    let color = settings.resolvedColor(for: .topBatteryArc)
+                    ZStack {
+                        Circle()
+                            .trim(from: 0.54, to: 0.96)
+                            .stroke(Color.white.opacity(0.22), style: StrokeStyle(lineWidth: strokeW, lineCap: .round))
+                        Circle()
+                            .trim(from: 0.54, to: 0.54 + (0.96 - 0.54) * 0.86)
+                            .stroke(color, style: StrokeStyle(lineWidth: strokeW, lineCap: .round))
+                    }
+                    .frame(width: arcW, height: arcW)
+                    .position(x: screenWidth / 2, y: screenWidth / 2)
+                    .onTapGesture { settings.selectedWidget = .topBatteryArc }
+                }
+
+                if settings.showBottomBatteryArc {
+                    let arcW = screenWidth - 14 * scale
+                    let strokeW = 7.5 * scale
+                    let color = settings.resolvedColor(for: .bottomBatteryArc)
+                    ZStack {
+                        Circle()
+                            .trim(from: 0.04, to: 0.46)
+                            .stroke(Color.white.opacity(0.22), style: StrokeStyle(lineWidth: strokeW, lineCap: .round))
+                        Circle()
+                            .trim(from: 0.46 - (0.46 - 0.04) * 0.86, to: 0.46)
+                            .stroke(color, style: StrokeStyle(lineWidth: strokeW, lineCap: .round))
+                    }
+                    .frame(width: arcW, height: arcW)
+                    .position(x: screenWidth / 2, y: screenHeight - screenWidth / 2)
+                    .onTapGesture { settings.selectedWidget = .bottomBatteryArc }
                 }
 
                 // Các thành phần kéo thả, thu phóng, khoảng cách, kéo dãn, viền chữ, đổi màu, đổi font
@@ -1557,9 +1597,33 @@ struct InteractiveWatchFacePreview: View {
                 RoundedRectangle(cornerRadius: 4)
                     .stroke(
                         isSelected ? settings.accent : Color.clear,
-                        style: StrokeStyle(lineWidth: 0.9, dash: [2.5, 2])
+                        style: StrokeStyle(lineWidth: 1.0, dash: [3, 2])
                     )
             )
+            .overlay(alignment: .bottomLeading) {
+                if isSelected && !settings.isDragLocked {
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 12, height: 12)
+                        .overlay(Circle().stroke(settings.accent, lineWidth: 2))
+                        .shadow(color: .black.opacity(0.35), radius: 2)
+                        .offset(x: -5, y: 5)
+                        .gesture(
+                            DragGesture(minimumDistance: 1)
+                                .onChanged { value in
+                                    if dragStartScales[kind] == nil {
+                                        dragStartScales[kind] = settings.scale(for: kind)
+                                    }
+                                    let base = dragStartScales[kind] ?? 1.0
+                                    let delta = (-value.translation.width + value.translation.height) / 55.0
+                                    settings.setScale(base + Double(delta), for: kind)
+                                }
+                                .onEnded { _ in
+                                    dragStartScales[kind] = nil
+                                }
+                        )
+                }
+            }
             .contentShape(Rectangle())
             .position(x: pos.x * scale, y: pos.y * scale)
             .onTapGesture {
