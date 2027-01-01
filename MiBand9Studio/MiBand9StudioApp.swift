@@ -476,34 +476,33 @@ struct StudioView: View {
             Group {
                 switch selectedTab {
                 case .design:
-                    ScrollView(showsIndicators: false) {
-                        VStack(spacing: 18) {
-                            StudioHeader(
-                                eyebrow: "MIBAND 9 STUDIO",
-                                title: "Thiết kế mặt đồng hồ",
-                                isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
-                                isConnected: bluetooth.isConnected,
-                                onTapStatus: {
-                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
-                                        selectedTab = .connect
-                                    }
+                    VStack(spacing: 12) {
+                        StudioHeader(
+                            eyebrow: "MIBAND 9 STUDIO",
+                            title: "Thiết kế mặt đồng hồ",
+                            isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
+                            isConnected: bluetooth.isConnected,
+                            onTapStatus: {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                                    selectedTab = .connect
                                 }
-                            )
+                            }
+                        )
 
-                            WatchFaceStudioPanel(
-                                settings: settings,
-                                toolAccent: toolTabColor,
-                                onPickFontFile: { activePicker = .fontFile },
-                                onPickBinPreview: { activePicker = .binPreview },
-                                onInstallBinData: { data, name in
-                                    installRawFaceData(data, fileName: name)
-                                }
-                            )
-
-                            Color.clear.frame(height: 86)
-                        }
-                        .padding()
+                        WatchFaceStudioPanel(
+                            settings: settings,
+                            toolAccent: toolTabColor,
+                            onPickFontFile: { activePicker = .fontFile },
+                            onPickBinPreview: { activePicker = .binPreview },
+                            onInstallBinData: { data, name in
+                                installRawFaceData(data, fileName: name)
+                            }
+                        )
+                        .frame(maxHeight: .infinity, alignment: .top)
                     }
+                    .padding(.horizontal)
+                    .padding(.top, 8)
+                    .padding(.bottom, 86)
                     .transition(.opacity)
 
                 case .install:
