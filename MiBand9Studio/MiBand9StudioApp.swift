@@ -554,7 +554,11 @@ struct StudioView: View {
                                 faceId: $faceId,
                                 onInstallDesigned: installDesignedWatchface,
                                 onExportFace: exportDesignedWatchface,
-                                onImportFace: { activePicker = .faceFile }
+                                onImportFace: { activePicker = .faceFile },
+                                onInstallNavRpk: installBundledNavRpk,
+                                onLaunchNavApp: launchNavApp,
+                                onTestNavDirection: testNavDirection,
+                                onImportRpk: { activePicker = .rpkFile }
                             )
 
                             InstalledWatchfacesCard(session: bluetooth.xiaomiSession)
