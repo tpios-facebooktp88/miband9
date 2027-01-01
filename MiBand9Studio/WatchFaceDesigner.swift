@@ -1314,11 +1314,19 @@ struct WatchFaceStudioPanel: View {
     }
 }
 
+private struct SelectedWidgetFrameKey: PreferenceKey {
+    static var defaultValue: CGRect? = nil
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) {
+        value = nextValue() ?? value
+    }
+}
+
 struct InteractiveWatchFacePreview: View {
     @ObservedObject var settings: FaceSettings
     @State private var dragStartPositions: [WatchWidgetKind: CGPoint] = [:]
     @State private var dragStartScales: [WatchWidgetKind: Double] = [:]
     @State private var activeDragKind: WatchWidgetKind?
+    @State private var selectedFrame: CGRect?
 
     private let screenWidth: CGFloat = 156
     private let screenHeight: CGFloat = 398
@@ -1582,6 +1590,37 @@ struct InteractiveWatchFacePreview: View {
                             .allowsHitTesting(false)
                     }
                 }
+
+                // Nút kéo phóng to/thu nhỏ đặt ở layer riêng trên cùng để không bị gesture di chuyển chặn
+                if !settings.isDragLocked, let frame = selectedFrame {
+                    let kind = settings.selectedWidget
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 14, height: 14)
+                        .overlay(Circle().stroke(settings.accent, lineWidth: 2))
+                        .shadow(color: .black.opacity(0.4), radius: 2)
+                        .frame(width: 32, height: 32)
+                        .contentShape(Circle())
+                        .position(x: frame.minX, y: frame.maxY)
+                        .highPriorityGesture(
+                            DragGesture(minimumDistance: 0)
+                                .onChanged { value in
+                                    if dragStartScales[kind] == nil {
+                                        dragStartScales[kind] = settings.scale(for: kind)
+                                    }
+                                    let base = dragStartScales[kind] ?? 1.0
+                                    let delta = (-value.translation.width + value.translation.height) / 50.0
+                                    settings.setScale(base + Double(delta), for: kind)
+                                }
+                                .onEnded { _ in
+                                    dragStartScales[kind] = nil
+                                }
+                        )
+                }
+            }
+            .coordinateSpace(name: "watchPreview")
+            .onPreferenceChange(SelectedWidgetFrameKey.self) { frame in
+                selectedFrame = frame
             }
             .frame(width: screenWidth, height: screenHeight)
             .clipShape(RoundedRectangle(cornerRadius: screenWidth / 2, style: .continuous))
@@ -1643,32 +1682,14 @@ struct InteractiveWatchFacePreview: View {
                         style: StrokeStyle(lineWidth: 1.0, dash: [3, 2])
                     )
             )
-            .overlay(alignment: .bottomLeading) {
-                if isSelected && !settings.isDragLocked {
-                    Circle()
-                        .fill(Color.white)
-                        .frame(width: 12, height: 12)
-                        .overlay(Circle().stroke(settings.accent, lineWidth: 2))
-                        .shadow(color: .black.opacity(0.35), radius: 2)
-                        .frame(width: 26, height: 26)
-                        .contentShape(Circle())
-                        .offset(x: -11, y: 11)
-                        .highPriorityGesture(
-                            DragGesture(minimumDistance: 0)
-                                .onChanged { value in
-                                    if dragStartScales[kind] == nil {
-                                        dragStartScales[kind] = settings.scale(for: kind)
-                                    }
-                                    let base = dragStartScales[kind] ?? 1.0
-                                    let delta = (-value.translation.width + value.translation.height) / 55.0
-                                    settings.setScale(base + Double(delta), for: kind)
-                                }
-                                .onEnded { _ in
-                                    dragStartScales[kind] = nil
-                                }
-                        )
+            .background(
+                GeometryReader { geo in
+                    Color.clear.preference(
+                        key: SelectedWidgetFrameKey.self,
+                        value: isSelected ? geo.frame(in: .named("watchPreview")) : nil
+                    )
                 }
-            }
+            )
             .contentShape(Rectangle())
             .position(x: pos.x * scale, y: pos.y * scale)
             .onTapGesture {
