@@ -37,6 +37,8 @@ struct Band9FaceCompiler {
         var showWeather: Bool = false
         var showBluetooth: Bool = false
         var showBrandBadge: Bool = true
+        var showTopBatteryArc: Bool = false
+        var showBottomBatteryArc: Bool = false
         var timeScale: Double
         var accent: UIColor
         var backgroundColor: UIColor = .black
@@ -895,6 +897,44 @@ struct Band9FaceCompiler {
         } else {
             config.backgroundColor.setFill()
             ctx.fill(CGRect(origin: .zero, size: size))
+        }
+
+        if config.showTopBatteryArc {
+            let cg = ctx.cgContext
+            let center = CGPoint(x: size.width / 2, y: size.width / 2)
+            let radius = (size.width - 14) / 2
+            let lineW: CGFloat = 7.5
+            let startAngle = CGFloat.pi * 1.08
+            let endAngle = CGFloat.pi * 1.92
+            cg.saveGState()
+            cg.setLineWidth(lineW)
+            cg.setLineCap(.round)
+            cg.setStrokeColor(UIColor.white.withAlphaComponent(0.22).cgColor)
+            cg.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
+            cg.strokePath()
+            cg.setStrokeColor(config.color(for: .topBatteryArc, fallback: UIColor(red: 0.22, green: 0.92, blue: 0.48, alpha: 1)).cgColor)
+            cg.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: startAngle + (endAngle - startAngle) * 0.86, clockwise: false)
+            cg.strokePath()
+            cg.restoreGState()
+        }
+
+        if config.showBottomBatteryArc {
+            let cg = ctx.cgContext
+            let center = CGPoint(x: size.width / 2, y: size.height - size.width / 2)
+            let radius = (size.width - 14) / 2
+            let lineW: CGFloat = 7.5
+            let startAngle = CGFloat.pi * 0.08
+            let endAngle = CGFloat.pi * 0.92
+            cg.saveGState()
+            cg.setLineWidth(lineW)
+            cg.setLineCap(.round)
+            cg.setStrokeColor(UIColor.white.withAlphaComponent(0.22).cgColor)
+            cg.addArc(center: center, radius: radius, startAngle: startAngle, endAngle: endAngle, clockwise: false)
+            cg.strokePath()
+            cg.setStrokeColor(config.color(for: .bottomBatteryArc, fallback: UIColor(red: 0.16, green: 0.56, blue: 1.0, alpha: 1)).cgColor)
+            cg.addArc(center: center, radius: radius, startAngle: endAngle - (endAngle - startAngle) * 0.86, endAngle: endAngle, clockwise: false)
+            cg.strokePath()
+            cg.restoreGState()
         }
 
         if config.showBrandBadge {

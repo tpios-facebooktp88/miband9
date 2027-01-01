@@ -764,6 +764,8 @@ struct StudioView: View {
             showWeather: settings.showWeather,
             showBluetooth: settings.showBluetooth,
             showBrandBadge: settings.showBrandBadge,
+            showTopBatteryArc: settings.showTopBatteryArc,
+            showBottomBatteryArc: settings.showBottomBatteryArc,
             timeScale: settings.timeScale,
             accent: UIColor(settings.accent),
             backgroundColor: UIColor(settings.backgroundColor),
