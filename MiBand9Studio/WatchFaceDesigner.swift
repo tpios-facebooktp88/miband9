@@ -656,12 +656,15 @@ struct WatchFaceStudioPanel: View {
             }
 
             HStack(alignment: .top, spacing: 12) {
-                // BÊN TRÁI: Chức năng thiết kế (zIndex cao hơn để không bao giờ bị cột phải che chạm)
-                leftDesignerColumn
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
-                    .zIndex(2)
+                // BÊN TRÁI: Chức năng thiết kế cuộn độc lập để đồng hồ bên phải luôn cố định
+                ScrollView(showsIndicators: false) {
+                    leftDesignerColumn
+                        .padding(.bottom, 12)
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .zIndex(2)
 
-                // BÊN PHẢI: Đồng hồ Mi Band 9 xem trước thu nhỏ đúng tỷ lệ + kéo thả vị trí
+                // BÊN PHẢI: Đồng hồ Mi Band 9 xem trước cố định 1 chỗ + kéo thả vị trí
                 rightWatchPreviewColumn
                     .zIndex(1)
             }
@@ -1315,6 +1318,7 @@ struct InteractiveWatchFacePreview: View {
     @ObservedObject var settings: FaceSettings
     @State private var dragStartPositions: [WatchWidgetKind: CGPoint] = [:]
     @State private var dragStartScales: [WatchWidgetKind: Double] = [:]
+    @State private var activeDragKind: WatchWidgetKind?
 
     private let screenWidth: CGFloat = 156
     private let screenHeight: CGFloat = 398
@@ -1541,6 +1545,43 @@ struct InteractiveWatchFacePreview: View {
                             .foregroundStyle(color)
                     }
                 }
+
+                // Đường dẫn hướng khi đang kéo: đỏ = vị trí hiện tại, xanh = canh giữa ngang/dọc
+                if let draggingKind = activeDragKind {
+                    let pos = settings.position(for: draggingKind)
+                    let px = pos.x * scale
+                    let py = pos.y * scale
+                    let isCenteredX = abs(pos.x - 96) <= 3
+                    let isCenteredY = abs(pos.y - 245) <= 3
+
+                    Rectangle()
+                        .fill(Color.red.opacity(0.85))
+                        .frame(width: 1, height: screenHeight)
+                        .position(x: px, y: screenHeight / 2)
+                        .allowsHitTesting(false)
+
+                    Rectangle()
+                        .fill(Color.red.opacity(0.85))
+                        .frame(width: screenWidth, height: 1)
+                        .position(x: screenWidth / 2, y: py)
+                        .allowsHitTesting(false)
+
+                    if isCenteredX {
+                        Rectangle()
+                            .fill(Color.green.opacity(0.95))
+                            .frame(width: 1.5, height: screenHeight)
+                            .position(x: screenWidth / 2, y: screenHeight / 2)
+                            .allowsHitTesting(false)
+                    }
+
+                    if isCenteredY {
+                        Rectangle()
+                            .fill(Color.green.opacity(0.95))
+                            .frame(width: screenWidth, height: 1.5)
+                            .position(x: screenWidth / 2, y: screenHeight / 2)
+                            .allowsHitTesting(false)
+                    }
+                }
             }
             .frame(width: screenWidth, height: screenHeight)
             .clipShape(RoundedRectangle(cornerRadius: screenWidth / 2, style: .continuous))
@@ -1609,9 +1650,11 @@ struct InteractiveWatchFacePreview: View {
                         .frame(width: 12, height: 12)
                         .overlay(Circle().stroke(settings.accent, lineWidth: 2))
                         .shadow(color: .black.opacity(0.35), radius: 2)
-                        .offset(x: -5, y: 5)
-                        .gesture(
-                            DragGesture(minimumDistance: 1)
+                        .frame(width: 26, height: 26)
+                        .contentShape(Circle())
+                        .offset(x: -11, y: 11)
+                        .highPriorityGesture(
+                            DragGesture(minimumDistance: 0)
                                 .onChanged { value in
                                     if dragStartScales[kind] == nil {
                                         dragStartScales[kind] = settings.scale(for: kind)
@@ -1636,6 +1679,7 @@ struct InteractiveWatchFacePreview: View {
                     .onChanged { value in
                         guard !settings.isDragLocked else { return }
                         settings.selectedWidget = kind
+                        activeDragKind = kind
                         if dragStartPositions[kind] == nil {
                             dragStartPositions[kind] = pos
                         }
@@ -1648,6 +1692,7 @@ struct InteractiveWatchFacePreview: View {
                     }
                     .onEnded { _ in
                         dragStartPositions[kind] = nil
+                        activeDragKind = nil
                     }
             )
         }
