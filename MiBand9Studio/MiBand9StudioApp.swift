@@ -474,8 +474,7 @@ struct StudioView: View {
             )
             .ignoresSafeArea()
 
-            Group {
-                switch selectedTab {
+            switch selectedTab {
                 case .design:
                     VStack(spacing: 12) {
                         StudioHeader(
@@ -635,7 +634,6 @@ struct StudioView: View {
                         .padding()
                     }
                     .transition(.opacity)
-                }
             }
 
             LiquidGlassDock(
