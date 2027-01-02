@@ -539,7 +539,8 @@ struct StudioView: View {
                                         onInstallNavRpk: installBundledNavRpk,
                                         onLaunchNavApp: launchNavApp,
                                         onTestNavDirection: testNavDirection,
-                                        onImportRpk: { activePicker = .rpkFile }
+                                        onImportRpk: { activePicker = .rpkFile },
+                                        mode: .face
                                     )
                                     Color.clear.frame(height: 86)
                                 }
@@ -558,6 +559,21 @@ struct StudioView: View {
                                             }
                                         }
                                     )
+                                    WatchfaceInstallPanel(
+                                        settings: settings,
+                                        session: bluetooth.xiaomiSession,
+                                        faceTitle: $faceTitle,
+                                        faceId: $faceId,
+                                        onInstallDesigned: installDesignedWatchface,
+                                        onExportFace: exportDesignedWatchface,
+                                        onImportFace: { activePicker = .faceFile },
+                                        onInstallNavRpk: installBundledNavRpk,
+                                        onLaunchNavApp: launchNavApp,
+                                        onTestNavDirection: testNavDirection,
+                                        onImportRpk: { activePicker = .rpkFile },
+                                        mode: .rpk
+                                    )
+                                    .padding(.horizontal)
                                     Color.clear.frame(height: 86)
                                 }
                             }
@@ -1118,6 +1134,10 @@ struct InstalledWatchfacesCard: View {
     }
 }
 
+enum WatchInstallSectionMode {
+    case face, rpk, all
+}
+
 struct WatchfaceInstallPanel: View {
     @ObservedObject var settings: FaceSettings
     @ObservedObject var session: XiaomiBandSession
@@ -1130,10 +1150,12 @@ struct WatchfaceInstallPanel: View {
     let onLaunchNavApp: () -> Void
     let onTestNavDirection: () -> Void
     let onImportRpk: () -> Void
+    var mode: WatchInstallSectionMode = .all
 
     var body: some View {
         GlassCard {
-            Label("BIÊN DỊCH & CÀI ĐẶT (.FACE)", systemImage: "arrow.down.circle")
+            if mode == .face || mode == .all {
+                Label("BIÊN DỊCH & CÀI ĐẶT (.FACE)", systemImage: "arrow.down.circle")
                 .font(.caption.bold()).tracking(1).foregroundStyle(.secondary)
 
             VStack(alignment: .leading, spacing: 10) {
@@ -1262,6 +1284,7 @@ struct WatchfaceInstallPanel: View {
             if !session.isAuthenticated {
                 Text("Hãy kết nối BLE và xác thực Auth Key ở bảng trên để bật nút cài đặt trực tiếp lên đồng hồ.")
                     .font(.caption2).foregroundStyle(.secondary)
+            }
             }
         }
     }
