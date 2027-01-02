@@ -635,7 +635,20 @@ final class XiaomiBandSession: ObservableObject {
             subtype: 4,
             rpk: .init(launchInfo: (packageName: packageName, fingerprint: fingerprint, uri: uri))
         )
-        try await sendV2(channel: 1, body: cmd.encode(), encrypt: true)
+        if let resp = try? await sendRequest(cmd, what: "LaunchApp", timeout: 3, match: { $0.type == 20 && $0.subtype == 4 }) {
+            let st = resp.status ?? 0
+            log("← LaunchApp(\(uri)) status=\(st)")
+            if st != 0 && !uri.isEmpty {
+                let fallbackCmd = XiaomiCommand(
+                    type: 20,
+                    subtype: 4,
+                    rpk: .init(launchInfo: (packageName: packageName, fingerprint: fingerprint, uri: ""))
+                )
+                if let fbResp = try? await sendRequest(fallbackCmd, what: "LaunchAppFallback", timeout: 3, match: { $0.type == 20 && $0.subtype == 4 }) {
+                    log("← LaunchApp(\"\") status=\(fbResp.status ?? 0)")
+                }
+            }
+        }
     }
 
     func deleteApp(_ app: XiaomiAppItem) async throws {
