@@ -343,6 +343,10 @@ struct NavigationMapTab: View {
         (try? JSONDecoder().decode([SavedNavPlace].self, from: savedPlacesData)) ?? []
     }
 
+    private var selectedRoute: NavRouteOption? {
+        routes[safe: selectedRouteIndex]
+    }
+
     private let speechSynthesizer = AVSpeechSynthesizer()
 
     private let quickCategories: [QuickPlaceCategory] = [
