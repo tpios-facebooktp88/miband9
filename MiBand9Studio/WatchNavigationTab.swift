@@ -324,34 +324,6 @@ struct WatchNavigationTab: View {
                     }
                 }
 
-                // Quick Navigation Mode Summary Card
-                GlassCard {
-                    HStack {
-                        Label("CHẾ ĐỘ DẪN ĐƯỜNG", systemImage: "location.north.circle.fill")
-                            .font(.caption.bold()).tracking(1.1).foregroundStyle(.secondary)
-                        Spacer()
-                        Text(navSettings.state.displayMode.rawValue)
-                            .font(.caption.bold())
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 4)
-                            .background(accent.opacity(0.22), in: Capsule())
-                    }
-
-                    Text("Chạm vào mặt đồng hồ hoặc \"Tùy chỉnh giao diện\" để chỉnh bản đồ, cỡ & vị trí, tốc độ GPS, độ sáng, rung và tay đeo.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Button {
-                        showCustomize = true
-                    } label: {
-                        Label("Mở Tùy chỉnh giao diện", systemImage: "slider.horizontal.3")
-                            .font(.subheadline.bold())
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .tint(accent)
-                }
-
                 Color.clear.frame(height: 86)
             }
             .padding()
