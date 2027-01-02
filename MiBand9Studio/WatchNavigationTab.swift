@@ -368,6 +368,7 @@ struct WatchNavigationTab: View {
                 ScrollView {
                     VStack(spacing: 14) {
                         if session.isAuthenticated {
+                            InstalledAppsCard(session: session)
                             InstalledWatchfacesCard(session: session)
                         } else {
                             GlassCard {
@@ -389,6 +390,102 @@ struct WatchNavigationTab: View {
                 }
             }
             .preferredColorScheme(.dark)
+        }
+    }
+}
+
+struct InstalledAppsCard: View {
+    @ObservedObject var session: XiaomiBandSession
+    @State private var isRefreshing = false
+    @State private var statusText: String?
+
+    var body: some View {
+        GlassCard {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("ỨNG DỤNG ĐÃ CÀI TRÊN VÒNG (\(session.installedApps.count))")
+                        .font(.caption.bold())
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button {
+                        isRefreshing = true
+                        statusText = nil
+                        Task {
+                            do {
+                                try await session.refreshApps()
+                            } catch {
+                                statusText = error.localizedDescription
+                            }
+                            isRefreshing = false
+                        }
+                    } label: {
+                        if isRefreshing {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Label("Làm mới", systemImage: "arrow.clockwise")
+                                .font(.caption.bold())
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .disabled(isRefreshing)
+                }
+
+                if let statusText {
+                    Text(statusText)
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+
+                if session.installedApps.isEmpty {
+                    Text("Chưa có ứng dụng RPK nào trên đồng hồ (hoặc bấm Làm mới để tải lại danh sách).")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .padding(.vertical, 4)
+                } else {
+                    ForEach(session.installedApps) { app in
+                        HStack(spacing: 10) {
+                            Image(systemName: app.id == "com.miband9studio.nav" ? "location.north.circle.fill" : "app.badge.fill")
+                                .foregroundStyle(app.id == "com.miband9studio.nav" ? .green : .blue)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(app.id == "com.miband9studio.nav" ? "Dẫn đường (DanDuong.rpk)" : app.id)
+                                    .font(.subheadline.bold())
+                                    .lineLimit(1)
+                                Text(app.id)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Button("Mở") {
+                                Task {
+                                    do {
+                                        try await session.launchApp(packageName: app.id, sha: app.sha)
+                                    } catch {
+                                        statusText = error.localizedDescription
+                                    }
+                                }
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+
+                            Button(role: .destructive) {
+                                Task { try? await session.deleteApp(app) }
+                            } label: {
+                                Image(systemName: "trash")
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+        .onAppear {
+            if session.installedApps.isEmpty {
+                Task { try? await session.refreshApps() }
+            }
         }
     }
 }
