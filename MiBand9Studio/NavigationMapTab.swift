@@ -738,9 +738,9 @@ struct NavigationMapTab: View {
                                                 .foregroundStyle(.primary)
                                             if let addr = item.placemark.title {
                                                 Text(addr)
-                                                    .font(.caption2)
-                                                    .foregroundStyle(.secondary)
-                                                    .lineLimit(1)
+                                                    .font(.caption)
+                                                    .foregroundStyle(.white.opacity(0.85))
+                                                    .lineLimit(2)
                                             }
                                         }
                                         Spacer()
