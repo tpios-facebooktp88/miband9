@@ -1079,6 +1079,12 @@ struct NavigationMapTab: View {
         let roadText = step?.instructions.isEmpty == false ? step!.instructions : (destination?.name ?? "Theo tuyến đường")
         let etaText = selectedRoute.map { "Còn \(String(format: "%.1f", $0.distanceKm)) km · \($0.minutes)p" } ?? "Đang dẫn đường"
 
+        let watchState = NavWatchSettings.shared.state
+        let rawSpeed = max(0, Int((locationManager.speedKmh ?? 0).rounded()) + watchState.gpsSpeedOffset)
+        let speedText = "\(rawSpeed) km/h"
+        let arrowColors = ["#0a84ff", "#30d158", "#ff9f0a", "#ff453a", "#bf5af2", "#ffffff"]
+        let arrowHex = arrowColors[min(max(0, watchState.turnArrowColorIndex), arrowColors.count - 1)]
+
         Task {
             do {
                 try await session.sendNavigationUpdate(
@@ -1086,6 +1092,14 @@ struct NavigationMapTab: View {
                     dist: distText,
                     road: roadText,
                     eta: etaText,
+                    speed: speedText,
+                    speedLimit: "50",
+                    showTime: watchState.showCurrentTime,
+                    showEta: watchState.showEtaDistance,
+                    showSpeed: watchState.showSpeedAndLimit,
+                    showCamera: watchState.showCamera,
+                    vibrate: watchState.vibrateOnTurn,
+                    arrowColor: arrowHex,
                     launchIfNeeded: launchIfNeeded
                 )
             } catch {
