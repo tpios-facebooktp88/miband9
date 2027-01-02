@@ -313,6 +313,7 @@ struct NavigationMapTab: View {
 
     // Search & Route state
     @State private var searchText = ""
+    @State private var searchDebounceTask: Task<Void, Never>?
     @State private var isSearching = false
     @State private var searchResults: [MKMapItem] = []
     @ObservedObject private var navState = NavigationRunState.shared
@@ -656,6 +657,19 @@ struct NavigationMapTab: View {
                     TextField("Tìm địa điểm hoặc địa chỉ", text: $searchText)
                         .submitLabel(.search)
                         .onSubmit { performSearch(query: searchText) }
+                        .onChange(of: searchText) { newValue in
+                            searchDebounceTask?.cancel()
+                            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if trimmed.count < 2 {
+                                if trimmed.isEmpty { searchResults = [] }
+                                return
+                            }
+                            searchDebounceTask = Task {
+                                try? await Task.sleep(nanoseconds: 350_000_000)
+                                guard !Task.isCancelled else { return }
+                                await MainActor.run { performSearch(query: trimmed) }
+                            }
+                        }
                     if !searchText.isEmpty {
                         Button {
                             searchText = ""
@@ -759,17 +773,31 @@ struct NavigationMapTab: View {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 8) {
                                 ForEach(savedPlaces) { place in
-                                    Button {
-                                        selectDestination(place.toMKMapItem())
-                                    } label: {
-                                        Label(place.name, systemImage: "bookmark.fill")
-                                            .font(.caption.bold())
-                                            .foregroundStyle(.yellow)
-                                            .padding(.horizontal, 10)
-                                            .padding(.vertical, 6)
-                                            .background(Color.yellow.opacity(0.14), in: Capsule())
+                                    HStack(spacing: 4) {
+                                        Button {
+                                            selectDestination(place.toMKMapItem())
+                                        } label: {
+                                            Label(place.name, systemImage: "bookmark.fill")
+                                                .font(.caption.bold())
+                                                .foregroundStyle(.yellow)
+                                        }
+                                        .buttonStyle(.plain)
+                                        Button {
+                                            var list = savedPlaces
+                                            list.removeAll { $0.id == place.id }
+                                            if let encoded = try? JSONEncoder().encode(list) {
+                                                savedPlacesData = encoded
+                                            }
+                                        } label: {
+                                            Image(systemName: "xmark.circle.fill")
+                                                .font(.caption)
+                                                .foregroundStyle(.yellow.opacity(0.75))
+                                        }
+                                        .buttonStyle(.plain)
                                     }
-                                    .buttonStyle(.plain)
+                                    .padding(.horizontal, 10)
+                                    .padding(.vertical, 6)
+                                    .background(Color.yellow.opacity(0.14), in: Capsule())
                                 }
                             }
                             .padding(.horizontal, 14)
