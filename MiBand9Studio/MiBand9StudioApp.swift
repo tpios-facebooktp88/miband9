@@ -528,7 +528,20 @@ struct StudioView: View {
                                             installRawFaceData(data, fileName: name)
                                         }
                                     )
-                                    installFaceSection
+                                    WatchfaceInstallPanel(
+                                        faceTitle: $faceTitle,
+                                        faceId: $faceId,
+                                        accent: toolTabColor,
+                                        isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
+                                        isTransferring: bluetooth.isTransferring,
+                                        onCompileAndInstall: compileAndInstall,
+                                        onExportFace: exportFaceFile,
+                                        onPickFaceFile: { activePicker = .faceFile },
+                                        onInstallNavRpk: installBundledNavApp,
+                                        onLaunchNavRpk: launchBundledNavApp,
+                                        onTestNavRpk: testNavUpdateOnWatch,
+                                        onPickRpkFile: { activePicker = .rpkFile }
+                                    )
                                     Color.clear.frame(height: 86)
                                 }
                                 .padding(.horizontal)
@@ -546,8 +559,6 @@ struct StudioView: View {
                                             }
                                         }
                                     )
-                                    installRpkSection
-                                        .padding(.horizontal)
                                     Color.clear.frame(height: 86)
                                 }
                             }
@@ -575,8 +586,6 @@ struct StudioView: View {
                                 onPickManifest: { activePicker = .manifestFiles },
                                 onError: { showMessage($0) }
                             )
-
-                            toolAppearanceSection
 
                             Text("MiBand 9 Studio · v0.4.2 (15)")
                                 .font(.caption2)
