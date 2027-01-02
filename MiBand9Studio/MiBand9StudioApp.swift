@@ -529,18 +529,17 @@ struct StudioView: View {
                                         }
                                     )
                                     WatchfaceInstallPanel(
+                                        settings: settings,
+                                        session: bluetooth.xiaomiSession,
                                         faceTitle: $faceTitle,
                                         faceId: $faceId,
-                                        accent: toolTabColor,
-                                        isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
-                                        isTransferring: bluetooth.isTransferring,
-                                        onCompileAndInstall: compileAndInstall,
-                                        onExportFace: exportFaceFile,
-                                        onPickFaceFile: { activePicker = .faceFile },
-                                        onInstallNavRpk: installBundledNavApp,
-                                        onLaunchNavRpk: launchBundledNavApp,
-                                        onTestNavRpk: testNavUpdateOnWatch,
-                                        onPickRpkFile: { activePicker = .rpkFile }
+                                        onInstallDesigned: installDesignedWatchface,
+                                        onExportFace: exportDesignedWatchface,
+                                        onImportFace: { activePicker = .faceFile },
+                                        onInstallNavRpk: installBundledNavRpk,
+                                        onLaunchNavApp: launchNavApp,
+                                        onTestNavDirection: testNavDirection,
+                                        onImportRpk: { activePicker = .rpkFile }
                                     )
                                     Color.clear.frame(height: 86)
                                 }
