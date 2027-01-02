@@ -1,9 +1,14 @@
 <template>
   <div class="page">
     <div class="top-bar">
-      <div class="status-row">
-        <div class="dot {{statusDot}}"></div>
-        <text class="status-text">{{statusText}}</text>
+      <div class="top-actions">
+        <div class="status-row">
+          <div class="dot {{statusDot}}"></div>
+          <text class="status-text">{{statusText}}</text>
+        </div>
+        <div class="exit-btn" onclick="exitApp">
+          <text class="exit-text">✕</text>
+        </div>
       </div>
       <text class="clock" if="{{showTime}}">{{clockText}}</text>
     </div>
@@ -34,6 +39,7 @@
 
 <script>
 import vibrator from '@system.vibrator'
+import app from '@system.app'
 
 var interconnect = null
 try {
@@ -182,7 +188,17 @@ export default {
     this.applyPayload(payload, true)
   },
 
+  exitApp() {
+    try {
+      app.terminate()
+    } catch (e) {}
+  },
+
   applyPayload(p, allowVibrate) {
+    if (p && p.cmd === 'exit') {
+      this.exitApp()
+      return
+    }
     var mapped = mapDirection(p.dir)
     this.arrowGlyph = mapped.glyph
     this.dirLabel = p.label || mapped.label
@@ -230,6 +246,28 @@ export default {
   width: 100%;
   flex-direction: column;
   align-items: center;
+}
+
+.top-actions {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.exit-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 13px;
+  background-color: #27272a;
+  align-items: center;
+  justify-content: center;
+}
+
+.exit-text {
+  font-size: 14px;
+  font-weight: bold;
+  color: #ffffff;
 }
 
 .clock {
