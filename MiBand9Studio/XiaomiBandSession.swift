@@ -590,6 +590,20 @@ final class XiaomiBandSession: ObservableObject {
         }
     }
 
+    private func waitForCommand(what: String, timeout: TimeInterval = 15.0, match: @escaping (XiaomiCommand) -> Bool) async throws -> XiaomiCommand {
+        let id = UUID()
+        return try await withCheckedThrowingContinuation { cont in
+            commandWaiters.append((id: id, match: match, continuation: cont))
+            Task {
+                try? await Task.sleep(nanoseconds: UInt64(timeout * 1_000_000_000))
+                if let idx = self.commandWaiters.firstIndex(where: { $0.id == id }) {
+                    let w = self.commandWaiters.remove(at: idx)
+                    w.continuation.resume(throwing: XiaomiBandError.commandTimeout(what))
+                }
+            }
+        }
+    }
+
     func refreshDeviceInfo() async throws {
         _ = try? await sendRequest(XiaomiCommand(type: 2, subtype: 2), what: "DeviceInfo", timeout: 5) { $0.type == 2 && $0.subtype == 2 }
         _ = try? await sendRequest(XiaomiCommand(type: 2, subtype: 1), what: "Battery", timeout: 5) { $0.type == 2 && $0.subtype == 1 }
@@ -655,6 +669,9 @@ final class XiaomiBandSession: ObservableObject {
         launchIfNeeded: Bool = true
     ) async throws {
         guard isAuthenticated else { throw XiaomiBandError.notAuthenticated }
+        if installedApps.first(where: { $0.id == packageName }) == nil {
+            try? await refreshApps()
+        }
         let app = installedApps.first(where: { $0.id == packageName })
         let sha = app?.sha ?? Data()
 
@@ -871,8 +888,7 @@ final class XiaomiBandSession: ObservableObject {
 
         installStage = "Đang chờ Mi Band 9 xác nhận cài đặt app…"
         log("✓ Đã truyền xong \(totalParts) gói .rpk. Chờ đồng hồ xác nhận…")
-        if let result = try? await sendRequest(
-            XiaomiCommand(type: 20, subtype: 2),
+        if let result = try? await waitForCommand(
             what: "AppInstallConfirm",
             timeout: 15
         ) { $0.type == 20 && $0.subtype == 2 } {
