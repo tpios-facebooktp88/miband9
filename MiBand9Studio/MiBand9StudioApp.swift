@@ -602,6 +602,18 @@ struct StudioView: View {
                                 onError: { showMessage($0) }
                             )
 
+                            ToolThemeCard(
+                                toolBackgroundHex: $toolBackgroundHex,
+                                toolBackgroundBinding: toolBackgroundBinding,
+                                toolTabHex: $toolTabHex,
+                                toolTabBinding: toolTabBinding,
+                                toolDockBackgroundHex: $toolDockBackgroundHex,
+                                toolDockBackgroundBinding: toolDockBackgroundBinding,
+                                toolBgImage: $toolBgImage,
+                                toolBgImageScale: $toolBgImageScale,
+                                toolBgImageDim: $toolBgImageDim
+                            )
+
                             Text("MiBand 9 Studio · v0.4.2 (15)")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)

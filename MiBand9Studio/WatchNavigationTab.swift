@@ -232,7 +232,7 @@ struct WatchNavigationTab: View {
     @State private var showAppsSheet = false
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
+        Group {
             VStack(spacing: 18) {
                 StudioHeader(
                     eyebrow: "MI BAND 9 · DẪN ĐƯỜNG",
