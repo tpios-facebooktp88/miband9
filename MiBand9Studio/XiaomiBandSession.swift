@@ -906,7 +906,13 @@ final class XiaomiBandSession: ObservableObject {
     // MARK: - Watchface Installation
 
     static func parseWatchfaceId(from faceData: Data) throws -> String {
-        guard faceData.count >= 0x80, faceData[0] == 0x5A, faceData[1] == 0xA5 else {
+        guard faceData.count >= 0x80 else {
+            throw XiaomiBandError.invalidWatchfaceFile("File quá nhỏ (\(faceData.count) byte).")
+        }
+        if faceData[0] == 0x50 && faceData[1] == 0x4B {
+            throw XiaomiBandError.invalidWatchfaceFile("Đây là file ứng dụng .rpk/.zip (Quick App), không phải mặt đồng hồ .face (5A A5). Tool hiện chỉ cài được mặt đồng hồ .face/.bin.")
+        }
+        guard faceData[0] == 0x5A, faceData[1] == 0xA5 else {
             throw XiaomiBandError.invalidWatchfaceFile("Thiếu header 5A A5.")
         }
         let slice = faceData.subdata(in: 0x28..<0x68)
@@ -915,6 +921,19 @@ final class XiaomiBandSession: ObservableObject {
             throw XiaomiBandError.invalidWatchfaceFile("Không tìm thấy ID số hợp lệ tại offset 0x28.")
         }
         return id
+    }
+
+    private func waitForUnackedDrain(timeout: TimeInterval = 20.0) async throws {
+        let deadline = Date().addingTimeInterval(timeout)
+        while !unacked.isEmpty {
+            guard peripheral?.state == .connected else {
+                throw XiaomiBandError.connectionLost
+            }
+            if Date() >= deadline {
+                throw XiaomiBandError.commandTimeout("ACK gói cuối (\(unacked.count) gói chưa xác nhận)")
+            }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
     }
 
     func installWatchface(faceData: Data) async throws {
@@ -992,11 +1011,21 @@ final class XiaomiBandSession: ObservableObject {
             installProgress = Double(idx + 1) / Double(totalParts)
         }
 
+        installStage = "Đang chờ đồng hồ xác nhận nhận đủ dữ liệu…"
+        log("→ Đã gửi \(totalParts) gói, đang chờ ACK (\(unacked.count) gói)…")
+        try await waitForUnackedDrain(timeout: 25.0)
+
         installStage = "Đang kích hoạt mặt đồng hồ mới…"
-        log("✓ Đã truyền xong \(totalParts) gói. Chờ kích hoạt…")
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
+        log("✓ Đồng hồ đã ACK đủ \(totalParts) gói. Chờ ghi bộ nhớ…")
+        try? await Task.sleep(nanoseconds: 2_000_000_000)
         try await activateWatchface(id: faceId)
-        installStage = "Đã cài đặt và kích hoạt thành công!"
-        log("✓ Đã cài mặt đồng hồ ID \(faceId) lên đồng hồ!")
+
+        if let installed = watchfaces.first(where: { $0.id == faceId }) {
+            installStage = installed.active ? "Đã cài đặt và kích hoạt thành công!" : "Đã cài vào vòng (chưa tự chuyển sang mặt mới)."
+            log("✓ Xác nhận mặt ID \(faceId) đã có trên vòng (active=\(installed.active))")
+        } else {
+            installStage = "Đã gửi xong nhưng chưa thấy ID \(faceId) trong danh sách vòng!"
+            log("⚠ Chưa thấy mặt ID \(faceId) trong danh sách (\(watchfaces.count) mặt). Kiểm tra dung lượng hoặc định dạng .face.")
+        }
     }
 }
