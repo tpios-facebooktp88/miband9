@@ -1,19 +1,32 @@
 <template>
   <div class="page">
-    <div class="status-row">
-      <div class="dot {{statusDot}}"></div>
-      <text class="status-text">{{statusText}}</text>
+    <div class="top-bar">
+      <div class="status-row">
+        <div class="dot {{statusDot}}"></div>
+        <text class="status-text">{{statusText}}</text>
+      </div>
+      <text class="clock" if="{{showTime}}">{{clockText}}</text>
     </div>
 
     <div class="arrow-box {{boxTone}}">
-      <text class="arrow-glyph">{{arrowGlyph}}</text>
+      <text class="arrow-glyph" style="color: {{arrowColor}}">{{arrowGlyph}}</text>
       <text class="dir-label">{{dirLabel}}</text>
     </div>
 
     <text class="distance">{{distanceText}}</text>
     <text class="road">{{roadText}}</text>
 
-    <div class="footer">
+    <div class="telemetry-row" if="{{showSpeed || showCamera}}">
+      <text class="speed-text" if="{{showSpeed}}">{{speedText}}</text>
+      <div class="limit-badge" if="{{showSpeed && limitText}}">
+        <text class="limit-text">{{limitText}}</text>
+      </div>
+      <div class="cam-badge" if="{{showCamera}}">
+        <text class="cam-text">CAM</text>
+      </div>
+    </div>
+
+    <div class="footer" if="{{showEta}}">
       <text class="eta">{{etaText}}</text>
     </div>
   </div>
@@ -60,12 +73,20 @@ export default {
   private: {
     statusDot: 'wait',
     statusText: 'Chờ điện thoại…',
+    clockText: '--:--',
     arrowGlyph: '➤',
+    arrowColor: '#ffffff',
     dirLabel: 'DẪN ĐƯỜNG',
     boxTone: 'idle',
     distanceText: '-- m',
     roadText: 'Mở dẫn đường trên iPhone',
-    etaText: 'Mi Band 9 Nav'
+    etaText: 'Mi Band 9 Nav',
+    speedText: '0 km/h',
+    limitText: '50',
+    showTime: true,
+    showEta: true,
+    showSpeed: true,
+    showCamera: false
   },
 
   onInit(query) {
@@ -169,6 +190,17 @@ export default {
     this.distanceText = p.dist || '-- m'
     this.roadText = p.road || 'Theo tuyến đường'
     this.etaText = p.eta || 'Đang dẫn đường'
+    if (p.spd !== undefined && p.spd !== '') this.speedText = p.spd
+    if (p.lim !== undefined) this.limitText = p.lim
+    if (p.ac) this.arrowColor = p.ac
+    if (p.st !== undefined) this.showTime = !!p.st
+    if (p.se !== undefined) this.showEta = !!p.se
+    if (p.ss !== undefined) this.showSpeed = !!p.ss
+    if (p.sc !== undefined) this.showCamera = !!p.sc
+    var now = new Date()
+    var hh = ('0' + now.getHours()).slice(-2)
+    var mm = ('0' + now.getMinutes()).slice(-2)
+    this.clockText = hh + ':' + mm
     this.statusDot = 'ok'
     this.statusText = 'Đang dẫn đường'
 
@@ -192,6 +224,62 @@ export default {
   align-items: center;
   justify-content: space-between;
   padding: 36px 14px 36px 14px;
+}
+
+.top-bar {
+  width: 100%;
+  flex-direction: column;
+  align-items: center;
+}
+
+.clock {
+  font-size: 20px;
+  font-weight: bold;
+  color: #ffffff;
+  margin-top: 2px;
+}
+
+.telemetry-row {
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  margin-top: 4px;
+}
+
+.speed-text {
+  font-size: 18px;
+  font-weight: bold;
+  color: #38bdf8;
+  margin-right: 6px;
+}
+
+.limit-badge {
+  width: 28px;
+  height: 28px;
+  border-radius: 14px;
+  background-color: #ffffff;
+  border: 3px solid #ef4444;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+}
+
+.limit-text {
+  font-size: 13px;
+  font-weight: bold;
+  color: #000000;
+}
+
+.cam-badge {
+  padding: 2px 6px;
+  border-radius: 6px;
+  background-color: #f59e0b;
+}
+
+.cam-text {
+  font-size: 12px;
+  font-weight: bold;
+  color: #000000;
 }
 
 .status-row {
