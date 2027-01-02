@@ -689,6 +689,14 @@ final class XiaomiBandSession: ObservableObject {
         dist: String,
         road: String,
         eta: String,
+        speed: String = "",
+        speedLimit: String = "",
+        showTime: Bool = true,
+        showEta: Bool = true,
+        showSpeed: Bool = true,
+        showCamera: Bool = false,
+        vibrate: Bool = true,
+        arrowColor: String = "#0a84ff",
         packageName: String = "com.miband9studio.nav",
         launchIfNeeded: Bool = true
     ) async throws {
@@ -712,7 +720,14 @@ final class XiaomiBandSession: ObservableObject {
             "dist": dist,
             "road": road,
             "eta": eta,
-            "vib": true
+            "spd": speed,
+            "lim": speedLimit,
+            "st": showTime,
+            "se": showEta,
+            "ss": showSpeed,
+            "sc": showCamera,
+            "ac": arrowColor,
+            "vib": vibrate
         ]
         let json = try JSONSerialization.data(withJSONObject: payload, options: [])
         try await sendAppMessage(packageName: packageName, sha: sha, content: json)
