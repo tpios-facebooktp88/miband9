@@ -317,6 +317,32 @@ struct NavigationMapTab: View {
     @State private var showContributeAlert = false
     @State private var statusBanner: String?
 
+    private struct SavedNavPlace: Identifiable, Codable, Equatable {
+        var id: String { "\(name)|\(String(format: "%.5f,%.5f", latitude, longitude))" }
+        let name: String
+        let address: String
+        let latitude: Double
+        let longitude: Double
+
+        func toMKMapItem() -> MKMapItem {
+            let placemark = MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude))
+            let item = MKMapItem(placemark: placemark)
+            item.name = name
+            return item
+        }
+    }
+
+    @AppStorage("nav_recent_places") private var recentPlacesData: Data = Data()
+    @AppStorage("nav_saved_places") private var savedPlacesData: Data = Data()
+
+    private var recentPlaces: [SavedNavPlace] {
+        (try? JSONDecoder().decode([SavedNavPlace].self, from: recentPlacesData)) ?? []
+    }
+
+    private var savedPlaces: [SavedNavPlace] {
+        (try? JSONDecoder().decode([SavedNavPlace].self, from: savedPlacesData)) ?? []
+    }
+
     private let speechSynthesizer = AVSpeechSynthesizer()
 
     private let quickCategories: [QuickPlaceCategory] = [
@@ -654,38 +680,92 @@ struct NavigationMapTab: View {
                 ScrollView {
                     VStack(spacing: 6) {
                         ForEach(searchResults.prefix(isSheetExpanded ? 10 : 4), id: \.self) { item in
-                            Button {
-                                selectDestination(item)
-                            } label: {
-                                HStack(spacing: 10) {
-                                    Image(systemName: "mappin.circle.fill")
-                                        .font(.title3)
-                                        .foregroundStyle(.red)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text(item.name ?? "Địa điểm")
-                                            .font(.subheadline.bold())
-                                            .foregroundStyle(.primary)
-                                        if let addr = item.placemark.title {
-                                            Text(addr)
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                                .lineLimit(1)
+                            HStack(spacing: 8) {
+                                Button {
+                                    selectDestination(item)
+                                } label: {
+                                    HStack(spacing: 10) {
+                                        Image(systemName: "mappin.circle.fill")
+                                            .font(.title3)
+                                            .foregroundStyle(.red)
+                                        VStack(alignment: .leading, spacing: 2) {
+                                            Text(item.name ?? "Địa điểm")
+                                                .font(.subheadline.bold())
+                                                .foregroundStyle(.primary)
+                                            if let addr = item.placemark.title {
+                                                Text(addr)
+                                                    .font(.caption2)
+                                                    .foregroundStyle(.secondary)
+                                                    .lineLimit(1)
+                                            }
                                         }
+                                        Spacer()
                                     }
-                                    Spacer()
-                                    Image(systemName: "arrow.triangle.turn.up.right.circle.fill")
-                                        .foregroundStyle(.blue)
+                                    .contentShape(Rectangle())
                                 }
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .buttonStyle(.plain)
+
+                                Button {
+                                    toggleSavedPlace(item)
+                                } label: {
+                                    Image(systemName: isPlaceSaved(item) ? "bookmark.fill" : "bookmark")
+                                        .font(.subheadline)
+                                        .foregroundStyle(isPlaceSaved(item) ? .yellow : .secondary)
+                                        .padding(6)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 8)
+                            .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                         }
                     }
                     .padding(.horizontal, 14)
                 }
                 .frame(maxHeight: isSheetExpanded ? 260 : 140)
+            } else if destination == nil && (!savedPlaces.isEmpty || !recentPlaces.isEmpty) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !savedPlaces.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(savedPlaces) { place in
+                                    Button {
+                                        selectDestination(place.toMKMapItem())
+                                    } label: {
+                                        Label(place.name, systemImage: "bookmark.fill")
+                                            .font(.caption.bold())
+                                            .foregroundStyle(.yellow)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(Color.yellow.opacity(0.14), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                        }
+                    }
+                    if !recentPlaces.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(recentPlaces) { place in
+                                    Button {
+                                        selectDestination(place.toMKMapItem())
+                                    } label: {
+                                        Label(place.name, systemImage: "clock.arrow.circlepath")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                            .padding(.horizontal, 10)
+                                            .padding(.vertical, 6)
+                                            .background(Color.white.opacity(0.07), in: Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+                                }
+                            }
+                            .padding(.horizontal, 14)
+                        }
+                    }
+                }
             }
 
             if let statusBanner {
@@ -874,7 +954,47 @@ struct NavigationMapTab: View {
         }
     }
 
+    private func makeSavedPlace(from item: MKMapItem) -> SavedNavPlace {
+        SavedNavPlace(
+            name: item.name ?? "Địa điểm",
+            address: item.placemark.title ?? "",
+            latitude: item.placemark.coordinate.latitude,
+            longitude: item.placemark.coordinate.longitude
+        )
+    }
+
+    private func isPlaceSaved(_ item: MKMapItem) -> Bool {
+        let p = makeSavedPlace(from: item)
+        return savedPlaces.contains(where: { $0.id == p.id })
+    }
+
+    private func toggleSavedPlace(_ item: MKMapItem) {
+        let p = makeSavedPlace(from: item)
+        var list = savedPlaces
+        if let idx = list.firstIndex(where: { $0.id == p.id }) {
+            list.remove(at: idx)
+        } else {
+            list.insert(p, at: 0)
+        }
+        if let encoded = try? JSONEncoder().encode(list) {
+            savedPlacesData = encoded
+        }
+    }
+
+    private func recordRecentPlace(_ item: MKMapItem) {
+        let p = makeSavedPlace(from: item)
+        var list = recentPlaces.filter { $0.id != p.id }
+        list.insert(p, at: 0)
+        if list.count > 8 {
+            list = Array(list.prefix(8))
+        }
+        if let encoded = try? JSONEncoder().encode(list) {
+            recentPlacesData = encoded
+        }
+    }
+
     private func selectDestination(_ item: MKMapItem) {
+        recordRecentPlace(item)
         destination = item
         searchResults = []
         isNavigating = false
@@ -917,12 +1037,56 @@ struct NavigationMapTab: View {
         if isNavigating {
             if targetDevice == .watch {
                 showWatchMiniPreview = true
+                pushCurrentStepToWatch(launchIfNeeded: true)
             }
             if !isMuted, let step = activeStep {
                 speakInstruction(step.instructions)
             }
         } else {
             speechSynthesizer.stopSpeaking(at: .immediate)
+        }
+    }
+
+    private func pushCurrentStepToWatch(launchIfNeeded: Bool) {
+        guard session.isAuthenticated else {
+            statusBanner = "Chưa xác thực Mi Band 9 (vào tab Kết nối để xác thực)."
+            return
+        }
+        let step = activeStep
+        let instr = (step?.instructions ?? "").lowercased()
+        let dir: String
+        if instr.contains("trái") || instr.contains("left") {
+            dir = instr.contains("chếch") || instr.contains("slight") ? "slight-left" : "left"
+        } else if instr.contains("phải") || instr.contains("right") {
+            dir = instr.contains("chếch") || instr.contains("slight") ? "slight-right" : "right"
+        } else if instr.contains("quay đầu") || instr.contains("u-turn") {
+            dir = "uturn"
+        } else if instr.contains("vòng xuyến") || instr.contains("roundabout") {
+            dir = "roundabout"
+        } else if instr.contains("đến") || instr.contains("arrive") {
+            dir = "arrived"
+        } else {
+            dir = "straight"
+        }
+        let distMeters = Int((step?.distance ?? 0).rounded())
+        let distText = distMeters >= 1000
+            ? String(format: "%.1f km", Double(distMeters) / 1000.0)
+            : "\(max(10, distMeters)) m"
+        let roadText = step?.instructions.isEmpty == false ? step!.instructions : (destination?.name ?? "Theo tuyến đường")
+        let etaText = selectedRoute.map { "Còn \(String(format: "%.1f", $0.distanceKm)) km · \($0.minutes)p" } ?? "Đang dẫn đường"
+
+        Task {
+            do {
+                try await session.sendNavigationUpdate(
+                    dir: dir,
+                    dist: distText,
+                    road: roadText,
+                    eta: etaText,
+                    launchIfNeeded: launchIfNeeded
+                )
+            } catch {
+                statusBanner = "Không mở được app Dẫn đường trên đồng hồ: \(error.localizedDescription)"
+            }
         }
     }
 
