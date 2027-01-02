@@ -733,6 +733,16 @@ final class XiaomiBandSession: ObservableObject {
         try await sendAppMessage(packageName: packageName, sha: sha, content: json)
     }
 
+    func sendNavigationStop(packageName: String = "com.miband9studio.nav") async {
+        guard isAuthenticated,
+              let app = installedApps.first(where: { $0.id == packageName }),
+              !app.sha.isEmpty else { return }
+        if let json = try? JSONSerialization.data(withJSONObject: ["cmd": "exit"], options: []) {
+            try? await sendAppMessage(packageName: packageName, sha: app.sha, content: json)
+        }
+        try? await sendAppStatus(packageName: packageName, sha: app.sha, connected: false)
+    }
+
     func refreshWatchfaces() async throws {
         _ = try await sendRequest(XiaomiCommand(type: 4, subtype: 0), what: "WatchfaceList", timeout: 8) { $0.type == 4 && $0.subtype == 0 }
     }

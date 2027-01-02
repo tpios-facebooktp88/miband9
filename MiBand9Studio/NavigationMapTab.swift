@@ -1102,6 +1102,9 @@ struct NavigationMapTab: View {
             }
         } else {
             speechSynthesizer.stopSpeaking(at: .immediate)
+            if targetDevice == .watch {
+                Task { await session.sendNavigationStop() }
+            }
         }
     }
 
