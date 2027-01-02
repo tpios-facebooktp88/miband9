@@ -348,22 +348,24 @@ final class BandBLEManager: NSObject, ObservableObject, CBCentralManagerDelegate
 }
 
 enum StudioTab: String, CaseIterable, Identifiable {
-    case design = "Thiết kế"
-    case install = "Cài đặt"
-    case watch = "Đồng hồ"
     case navigate = "Dẫn đường"
-    case connect = "Kết nối"
+    case watch = "Đồng hồ"
+    case settings = "Cài đặt"
 
     var id: String { rawValue }
     var icon: String {
         switch self {
-        case .design: return "paintbrush.pointed.fill"
-        case .install: return "arrow.down.app.fill"
-        case .watch: return "applewatch"
         case .navigate: return "location.north.fill"
-        case .connect: return "dot.radiowaves.left.and.right"
+        case .watch: return "applewatch"
+        case .settings: return "gearshape.fill"
         }
     }
+}
+
+enum WatchSubTab: String, CaseIterable, Identifiable {
+    case watchface = "Thiết kế mặt đồng hồ"
+    case navigation = "Thiết kế mặt dẫn đường"
+    var id: String { rawValue }
 }
 
 struct StudioView: View {
@@ -379,7 +381,8 @@ struct StudioView: View {
     @AppStorage("tool_bg_image_scale") private var toolBgImageScale = 1.0
     @AppStorage("tool_bg_image_dim") private var toolBgImageDim = 0.45
     @State private var toolBgImage: UIImage? = ToolBackgroundStorage.load()
-    @State private var selectedTab: StudioTab = .design
+    @State private var selectedTab: StudioTab = .navigate
+    @State private var watchSubTab: WatchSubTab = .watchface
     @Namespace private var dockNamespace
 
     private var toolBackgroundColor: Color {
@@ -475,126 +478,6 @@ struct StudioView: View {
             .ignoresSafeArea()
 
             switch selectedTab {
-                case .design:
-                    VStack(spacing: 12) {
-                        StudioHeader(
-                            eyebrow: "MIBAND 9 STUDIO",
-                            title: "Thiết kế mặt đồng hồ",
-                            isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
-                            isConnected: bluetooth.isConnected,
-                            onTapStatus: {
-                                withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
-                                    selectedTab = .connect
-                                }
-                            }
-                        )
-
-                        WatchFaceStudioPanel(
-                            settings: settings,
-                            toolAccent: toolTabColor,
-                            onPickFontFile: { activePicker = .fontFile },
-                            onPickBinPreview: { activePicker = .binPreview },
-                            onInstallBinData: { data, name in
-                                installRawFaceData(data, fileName: name)
-                            }
-                        )
-                        .frame(maxHeight: .infinity, alignment: .top)
-                    }
-                    .padding(.horizontal)
-                    .padding(.top, 8)
-                    .padding(.bottom, 86)
-                    .transition(.opacity)
-
-                case .install:
-                    ScrollView(showsIndicators: false) {
-                        VStack(spacing: 18) {
-                            StudioHeader(
-                                eyebrow: "BIÊN DỊCH & CÀI ĐẶT",
-                                title: "Cài mặt đồng hồ",
-                                isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
-                                isConnected: bluetooth.isConnected,
-                                onTapStatus: {
-                                    withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
-                                        selectedTab = .connect
-                                    }
-                                }
-                            )
-
-                            if !bluetooth.xiaomiSession.isAuthenticated {
-                                GlassCard {
-                                    HStack(spacing: 12) {
-                                        Image(systemName: "exclamationmark.shield.fill")
-                                            .font(.title2)
-                                            .foregroundStyle(.orange)
-                                        VStack(alignment: .leading, spacing: 3) {
-                                            Text("Chưa xác thực Mi Band 9")
-                                                .font(.subheadline.bold())
-                                            Text("Kết nối Bluetooth và xác thực Auth Key ở tab Kết nối để cài trực tiếp lên vòng.")
-                                                .font(.caption2)
-                                                .foregroundStyle(.secondary)
-                                        }
-                                    }
-                                    Button {
-                                        withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
-                                            selectedTab = .connect
-                                        }
-                                    } label: {
-                                        Label("Mở tab Kết nối & Xác thực", systemImage: "arrow.right")
-                                            .frame(maxWidth: .infinity)
-                                    }
-                                    .buttonStyle(.borderedProminent)
-                                    .tint(.orange)
-                                }
-                            }
-
-                            WatchfaceInstallPanel(
-                                settings: settings,
-                                session: bluetooth.xiaomiSession,
-                                faceTitle: $faceTitle,
-                                faceId: $faceId,
-                                onInstallDesigned: installDesignedWatchface,
-                                onExportFace: exportDesignedWatchface,
-                                onImportFace: { activePicker = .faceFile },
-                                onInstallNavRpk: installBundledNavRpk,
-                                onLaunchNavApp: launchNavApp,
-                                onTestNavDirection: testNavDirection,
-                                onImportRpk: { activePicker = .rpkFile }
-                            )
-
-                            InstalledWatchfacesCard(session: bluetooth.xiaomiSession)
-
-                            ToolThemeCard(
-                                toolBackgroundHex: $toolBackgroundHex,
-                                toolBackgroundBinding: toolBackgroundBinding,
-                                toolTabHex: $toolTabHex,
-                                toolTabBinding: toolTabBinding,
-                                toolDockBackgroundHex: $toolDockBackgroundHex,
-                                toolDockBackgroundBinding: toolDockBackgroundBinding,
-                                toolBgImage: $toolBgImage,
-                                toolBgImageScale: $toolBgImageScale,
-                                toolBgImageDim: $toolBgImageDim,
-                                accent: toolTabColor
-                            )
-
-                            Color.clear.frame(height: 86)
-                        }
-                        .padding()
-                    }
-                    .transition(.opacity)
-
-                case .watch:
-                    WatchNavigationTab(
-                        manager: bluetooth,
-                        session: bluetooth.xiaomiSession,
-                        accent: settings.accent,
-                        onGoToConnect: {
-                            withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
-                                selectedTab = .connect
-                            }
-                        }
-                    )
-                    .transition(.opacity)
-
                 case .navigate:
                     NavigationMapTab(
                         manager: bluetooth,
@@ -602,18 +485,82 @@ struct StudioView: View {
                         accent: settings.accent,
                         onOpenWatchTab: {
                             withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                                watchSubTab = .navigation
                                 selectedTab = .watch
                             }
                         }
                     )
                     .transition(.opacity)
 
-                case .connect:
+                case .watch:
+                    VStack(spacing: 10) {
+                        StudioHeader(
+                            eyebrow: "MIBAND 9 STUDIO",
+                            title: "Đồng hồ",
+                            isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
+                            isConnected: bluetooth.isConnected,
+                            onTapStatus: {
+                                withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                                    selectedTab = .settings
+                                }
+                            }
+                        )
+                        .padding(.horizontal)
+                        .padding(.top, 8)
+
+                        Picker("Chế độ đồng hồ", selection: $watchSubTab) {
+                            ForEach(WatchSubTab.allCases) { sub in
+                                Text(sub.rawValue).tag(sub)
+                            }
+                        }
+                        .pickerStyle(.segmented)
+                        .padding(.horizontal)
+
+                        if watchSubTab == .watchface {
+                            ScrollView(showsIndicators: false) {
+                                VStack(spacing: 16) {
+                                    WatchFaceStudioPanel(
+                                        settings: settings,
+                                        toolAccent: toolTabColor,
+                                        onPickFontFile: { activePicker = .fontFile },
+                                        onPickBinPreview: { activePicker = .binPreview },
+                                        onInstallBinData: { data, name in
+                                            installRawFaceData(data, fileName: name)
+                                        }
+                                    )
+                                    installFaceSection
+                                    Color.clear.frame(height: 86)
+                                }
+                                .padding(.horizontal)
+                            }
+                        } else {
+                            ScrollView(showsIndicators: false) {
+                                VStack(spacing: 16) {
+                                    WatchNavigationTab(
+                                        manager: bluetooth,
+                                        session: bluetooth.xiaomiSession,
+                                        accent: settings.accent,
+                                        onGoToConnect: {
+                                            withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) {
+                                                selectedTab = .settings
+                                            }
+                                        }
+                                    )
+                                    installRpkSection
+                                        .padding(.horizontal)
+                                    Color.clear.frame(height: 86)
+                                }
+                            }
+                        }
+                    }
+                    .transition(.opacity)
+
+                case .settings:
                     ScrollView(showsIndicators: false) {
                         VStack(spacing: 18) {
                             StudioHeader(
-                                eyebrow: "BLUETOOTH & XÁC THỰC",
-                                title: "Kết nối thiết bị",
+                                eyebrow: "CÀI ĐẶT & KẾT NỐI",
+                                title: "Cài đặt",
                                 isAuthenticated: bluetooth.xiaomiSession.isAuthenticated,
                                 isConnected: bluetooth.isConnected,
                                 onTapStatus: nil
@@ -628,6 +575,8 @@ struct StudioView: View {
                                 onPickManifest: { activePicker = .manifestFiles },
                                 onError: { showMessage($0) }
                             )
+
+                            toolAppearanceSection
 
                             Text("MiBand 9 Studio · v0.4.2 (15)")
                                 .font(.caption2)
