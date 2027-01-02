@@ -15,6 +15,7 @@ enum XiaomiBandError: LocalizedError {
     case invalidWatchfaceFile(String)
     case invalidRpkFile(String)
     case rpkRejected(UInt32)
+    case appNotInstalled(String)
     case connectionLost
 
     var errorDescription: String? {
@@ -43,6 +44,8 @@ enum XiaomiBandError: LocalizedError {
             return status == 2
                 ? "Đồng hồ từ chối chữ ký .rpk (VERIFY_FAILED)."
                 : "Đồng hồ từ chối cài app .rpk (mã \(status))."
+        case .appNotInstalled(let pkg):
+            return "Chưa cài app \(pkg) (DanDuong.rpk) trên đồng hồ. Hãy vào tab Ứng dụng để cài trước khi dẫn đường."
         case .connectionLost:
             return "Mất kết nối Bluetooth trong khi truyền dữ liệu."
         }
@@ -623,6 +626,7 @@ final class XiaomiBandSession: ObservableObject {
         let fingerprint = sha ?? installedApps.first(where: { $0.id == packageName })?.sha ?? Data()
         if fingerprint.isEmpty {
             log("⚠ Không tìm thấy app \(packageName) trong danh sách đồng hồ (\(installedApps.count) app). Hãy cài DanDuong.rpk trước khi mở.")
+            throw XiaomiBandError.appNotInstalled(packageName)
         } else {
             log("→ Mở app trên đồng hồ: \(packageName) (\(uri))")
         }
@@ -679,8 +683,10 @@ final class XiaomiBandSession: ObservableObject {
         if installedApps.first(where: { $0.id == packageName }) == nil {
             try? await refreshApps()
         }
-        let app = installedApps.first(where: { $0.id == packageName })
-        let sha = app?.sha ?? Data()
+        guard let app = installedApps.first(where: { $0.id == packageName }), !app.sha.isEmpty else {
+            throw XiaomiBandError.appNotInstalled(packageName)
+        }
+        let sha = app.sha
 
         if launchIfNeeded {
             try await launchApp(packageName: packageName, sha: sha, uri: "pages/index")
