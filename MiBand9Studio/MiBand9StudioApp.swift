@@ -611,7 +611,8 @@ struct StudioView: View {
                                 toolDockBackgroundBinding: toolDockBackgroundBinding,
                                 toolBgImage: $toolBgImage,
                                 toolBgImageScale: $toolBgImageScale,
-                                toolBgImageDim: $toolBgImageDim
+                                toolBgImageDim: $toolBgImageDim,
+                                accent: toolTabColor
                             )
 
                             Text("MiBand 9 Studio · v0.4.2 (15)")
