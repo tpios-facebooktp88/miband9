@@ -683,17 +683,8 @@ final class XiaomiBandSession: ObservableObject {
         let sha = app?.sha ?? Data()
 
         if launchIfNeeded {
-            var comps = URLComponents()
-            comps.path = "pages/index"
-            comps.queryItems = [
-                URLQueryItem(name: "dir", value: dir),
-                URLQueryItem(name: "dist", value: dist),
-                URLQueryItem(name: "road", value: road),
-                URLQueryItem(name: "eta", value: eta)
-            ]
-            let uri = comps.string ?? "pages/index"
-            try await launchApp(packageName: packageName, sha: sha, uri: uri)
-            try? await Task.sleep(nanoseconds: 350_000_000)
+            try await launchApp(packageName: packageName, sha: sha, uri: "pages/index")
+            try? await Task.sleep(nanoseconds: 600_000_000)
         }
 
         try? await sendAppStatus(packageName: packageName, sha: sha, connected: true)
