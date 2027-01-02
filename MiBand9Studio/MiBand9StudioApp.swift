@@ -933,7 +933,7 @@ struct LiquidGlassDock: View {
                         ZStack(alignment: .topTrailing) {
                             Image(systemName: tab.icon)
                                 .font(.system(size: 16, weight: .semibold))
-                            if tab == .connect {
+                            if tab == .settings {
                                 Circle()
                                     .fill(isAuthenticated ? Color.green : (isConnected ? Color.orange : Color.clear))
                                     .frame(width: 7, height: 7)
