@@ -617,8 +617,15 @@ final class XiaomiBandSession: ObservableObject {
 
     func launchApp(packageName: String, sha: Data? = nil, uri: String = "pages/index") async throws {
         guard isAuthenticated else { throw XiaomiBandError.notAuthenticated }
+        if installedApps.isEmpty {
+            try? await refreshApps()
+        }
         let fingerprint = sha ?? installedApps.first(where: { $0.id == packageName })?.sha ?? Data()
-        log("→ Mở app trên đồng hồ: \(packageName) (\(uri))")
+        if fingerprint.isEmpty {
+            log("⚠ Không tìm thấy app \(packageName) trong danh sách đồng hồ (\(installedApps.count) app). Hãy cài DanDuong.rpk trước khi mở.")
+        } else {
+            log("→ Mở app trên đồng hồ: \(packageName) (\(uri))")
+        }
         let cmd = XiaomiCommand(
             type: 20,
             subtype: 4,
@@ -886,8 +893,12 @@ final class XiaomiBandSession: ObservableObject {
             installProgress = Double(idx + 1) / Double(totalParts)
         }
 
+        installStage = "Đang chờ đồng hồ xác nhận nhận đủ dữ liệu .rpk…"
+        log("→ Đã gửi \(totalParts) gói .rpk, đang chờ ACK (\(unacked.count) gói)…")
+        try await waitForUnackedDrain(timeout: 25.0)
+
         installStage = "Đang chờ Mi Band 9 xác nhận cài đặt app…"
-        log("✓ Đã truyền xong \(totalParts) gói .rpk. Chờ đồng hồ xác nhận…")
+        log("✓ Đồng hồ đã ACK đủ \(totalParts) gói .rpk. Chờ kết quả cài đặt (20/2)…")
         if let result = try? await waitForCommand(
             what: "AppInstallConfirm",
             timeout: 15
@@ -897,10 +908,15 @@ final class XiaomiBandSession: ObservableObject {
                 throw XiaomiBandError.rpkRejected(code)
             }
         }
-        try? await Task.sleep(nanoseconds: 800_000_000)
+        try? await Task.sleep(nanoseconds: 1_200_000_000)
         try? await refreshApps()
-        installStage = "Đã cài app \(appTitle) thành công!"
-        log("✓ Đã cài app \(pkgId) lên đồng hồ!")
+        if installedApps.contains(where: { $0.id == pkgId }) {
+            installStage = "Đã cài app \(appTitle) thành công!"
+            log("✓ Xác nhận app \(pkgId) đã có trên đồng hồ!")
+        } else {
+            installStage = "Đã gửi xong nhưng chưa thấy app \(pkgId) trên đồng hồ!"
+            log("⚠ Chưa thấy app \(pkgId) trong danh sách (\(installedApps.count) app). Firmware có thể đã từ chối chữ ký .rpk.")
+        }
     }
 
     // MARK: - Watchface Installation
@@ -910,7 +926,7 @@ final class XiaomiBandSession: ObservableObject {
             throw XiaomiBandError.invalidWatchfaceFile("File quá nhỏ (\(faceData.count) byte).")
         }
         if faceData[0] == 0x50 && faceData[1] == 0x4B {
-            throw XiaomiBandError.invalidWatchfaceFile("Đây là file ứng dụng .rpk/.zip (Quick App), không phải mặt đồng hồ .face (5A A5). Tool hiện chỉ cài được mặt đồng hồ .face/.bin.")
+            throw XiaomiBandError.invalidWatchfaceFile("Đây là file ứng dụng .rpk/.zip (Quick App), không phải mặt đồng hồ .face (5A A5). Hãy dùng nút cài app .rpk.")
         }
         guard faceData[0] == 0x5A, faceData[1] == 0xA5 else {
             throw XiaomiBandError.invalidWatchfaceFile("Thiếu header 5A A5.")
