@@ -283,6 +283,16 @@ private extension Array {
 
 // MARK: - Main Navigation Tab (Matches photo-1.jpg & photo-2.jpg)
 
+@MainActor
+final class NavigationRunState: ObservableObject {
+    static let shared = NavigationRunState()
+    @Published var destination: MKMapItem?
+    @Published var routes: [NavRouteOption] = []
+    @Published var selectedRouteIndex: Int = 0
+    @Published var isNavigating: Bool = false
+    @Published var currentStepIndex: Int = 0
+}
+
 struct NavigationMapTab: View {
     @ObservedObject var manager: BandBLEManager
     @ObservedObject var session: XiaomiBandSession
@@ -305,13 +315,29 @@ struct NavigationMapTab: View {
     @State private var searchText = ""
     @State private var isSearching = false
     @State private var searchResults: [MKMapItem] = []
-    @State private var destination: MKMapItem?
+    @ObservedObject private var navState = NavigationRunState.shared
+    private var destination: MKMapItem? {
+        get { navState.destination }
+        nonmutating set { navState.destination = newValue }
+    }
     @State private var transportMode: NavTransportMode = .motorcycle
-    @State private var routes: [NavRouteOption] = []
-    @State private var selectedRouteIndex = 0
+    private var routes: [NavRouteOption] {
+        get { navState.routes }
+        nonmutating set { navState.routes = newValue }
+    }
+    private var selectedRouteIndex: Int {
+        get { navState.selectedRouteIndex }
+        nonmutating set { navState.selectedRouteIndex = newValue }
+    }
     @State private var targetDevice: NavTargetDevice = .watch
-    @State private var isNavigating = false
-    @State private var currentStepIndex = 0
+    private var isNavigating: Bool {
+        get { navState.isNavigating }
+        nonmutating set { navState.isNavigating = newValue }
+    }
+    private var currentStepIndex: Int {
+        get { navState.currentStepIndex }
+        nonmutating set { navState.currentStepIndex = newValue }
+    }
     @State private var isSheetExpanded = false
     @State private var showWatchMiniPreview = false
     @State private var showContributeAlert = false
